@@ -1,0 +1,18 @@
+# Build & package outputs
+dist/
+ui/
+*.dbxp
+*.artifact.json
+
+# Node dependencies
+ui-src/node_modules/
+node_modules/
+
+# Go binaries
+backend/dbx-kubernetes
+backend/dbx-kubernetes.exe
+
+# Local dev & OS
+.dbx-dev/
+.DS_Store
+*.log

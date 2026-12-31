@@ -1,0 +1,485 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.sav7ng.kubernetes",
+  "name": "Kubernetes",
+  "icon": "assets/plugin.svg",
+  "version": "0.1.0",
+  "publisher": "sav7ng",
+  "description": "Kubernetes cluster console and MCP bridge inside DBX: Overview, Nodes (Cordon/Drain/Labels), Quotas & RBAC, Workloads & HPAs, Pods (Live Metrics, Pagination, Logs & xterm.js Terminal), Aggregated Workload Logs, Network (Services, Ingresses, NetworkPolicies & 127.0.0.1 Port-Forward), ConfigMaps CRUD & TLS-Expiry Secrets, Storage, CRDs & Helm v3, Create/Edit YAML with Dry-Run & Diff, and Release Manager primitives.",
+  "source": "https://github.com/sav7ng/dbx-plugin-kubernetes",
+  "homepage": "https://github.com/sav7ng/dbx-plugin-kubernetes",
+  "engines": {
+    "dbx": ">=0.6.0",
+    "host_api": "^1.0"
+  },
+  "permissions": [
+    "host.workbench",
+    "host.events",
+    "host.storage",
+    "host.ai",
+    "host.openUrl:https://github.com"
+  ],
+  "entrypoints": {
+    "backend": {
+      "protocol_versions": [1],
+      "transport": "stdio-jsonl",
+      "executable": "bin/dbx-kubernetes"
+    },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    }
+  },
+  "contributions": [
+    {
+      "type": "connection-provider",
+      "id": "io.github.sav7ng.kubernetes.connection",
+      "label": "Kubernetes",
+      "icon": "assets/connection.svg",
+      "database_type": "kubernetes",
+      "description": "Connect to a Kubernetes cluster (1.24+) via REST API using Kubeconfig (recommended), Bearer Token, or mTLS Client Certificate.",
+      "fields": [
+        {
+          "key": "display_name",
+          "label": "Connection name",
+          "type": "text",
+          "default": "Kubernetes",
+          "binding": "name",
+          "required": true
+        },
+        {
+          "key": "auth_mode",
+          "label": "Authentication mode",
+          "type": "select",
+          "default": "kubeconfig",
+          "description": "Choose Kubeconfig (file or pasted YAML/JSON), Bearer Token, or mTLS Client Certificate.",
+          "binding": "config",
+          "required": true,
+          "options": [
+            { "label": "Kubeconfig (recommended)", "value": "kubeconfig" },
+            { "label": "Bearer Token", "value": "token" },
+            { "label": "mTLS Client Certificate", "value": "client_cert" }
+          ]
+        },
+        {
+          "key": "kubeconfig_path",
+          "label": "Kubeconfig file",
+          "type": "text",
+          "placeholder": "~/.kube/config",
+          "description": "Select a local kubeconfig file or leave empty and paste content below. Desktop reads the file path; browser uploads content into Secret Store.",
+          "binding": "config",
+          "picker": {
+            "kind": "file",
+            "accept": [".yaml", ".yml", ".conf", ".config", "text/plain"],
+            "content_field": "kubeconfig_content"
+          },
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["kubeconfig"]
+          }
+        },
+        {
+          "key": "kubeconfig_content",
+          "label": "Kubeconfig content (YAML/JSON)",
+          "type": "textarea",
+          "placeholder": "apiVersion: v1\nkind: Config\n...",
+          "description": "Optional pasted kubeconfig YAML or JSON. Stored securely in DBX Secret Store. Static credentials only (exec plugins are not executed).",
+          "binding": "secret",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["kubeconfig"]
+          }
+        },
+        {
+          "key": "kube_context",
+          "label": "Context override (optional)",
+          "type": "text",
+          "placeholder": "Leave empty for current-context",
+          "description": "Optional kubeconfig context name to activate.",
+          "binding": "config",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["kubeconfig"]
+          }
+        },
+        {
+          "key": "host",
+          "label": "API Server host or URL",
+          "type": "text",
+          "placeholder": "k8s-api.example.com or https://k8s-api.example.com:6443",
+          "description": "Hostname/IP or full Kubernetes API Server URL.",
+          "binding": "host",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["token", "client_cert"]
+          },
+          "required_when": {
+            "field": "auth_mode",
+            "one_of": ["token", "client_cert"]
+          }
+        },
+        {
+          "key": "port",
+          "label": "Port",
+          "type": "number",
+          "default": 6443,
+          "binding": "port",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["token", "client_cert"]
+          }
+        },
+        {
+          "key": "scheme",
+          "label": "Protocol",
+          "type": "select",
+          "default": "https",
+          "description": "HTTPS is strongly recommended to protect cluster credentials. Use http only on trusted private/LAN networks (credentials are sent in plaintext over HTTP).",
+          "binding": "config",
+          "options": [
+            { "label": "https", "value": "https" },
+            { "label": "http", "value": "http" }
+          ],
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["token", "client_cert"]
+          }
+        },
+        {
+          "key": "bearer_token",
+          "label": "Bearer Token",
+          "type": "password",
+          "description": "ServiceAccount or OIDC static bearer token. Stored in DBX Secret Store.",
+          "binding": "secret",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["token"]
+          },
+          "required_when": {
+            "field": "auth_mode",
+            "one_of": ["token"]
+          }
+        },
+        {
+          "key": "client_cert_pem",
+          "label": "Client certificate (PEM/base64)",
+          "type": "textarea",
+          "placeholder": "-----BEGIN CERTIFICATE-----",
+          "description": "Client TLS certificate in PEM or base64 format. Stored in DBX Secret Store.",
+          "binding": "secret",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["client_cert"]
+          },
+          "required_when": {
+            "field": "auth_mode",
+            "one_of": ["client_cert"]
+          }
+        },
+        {
+          "key": "client_key_pem",
+          "label": "Client private key (PEM/base64)",
+          "type": "textarea",
+          "placeholder": "-----BEGIN RSA PRIVATE KEY-----",
+          "description": "Client TLS private key in PEM or base64 format. Stored in DBX Secret Store.",
+          "binding": "secret",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["client_cert"]
+          },
+          "required_when": {
+            "field": "auth_mode",
+            "one_of": ["client_cert"]
+          }
+        },
+        {
+          "key": "ca_cert_pem",
+          "label": "CA certificate (optional, PEM/base64)",
+          "type": "textarea",
+          "placeholder": "-----BEGIN CERTIFICATE-----",
+          "description": "Cluster CA certificate used to verify the API Server TLS certificate.",
+          "binding": "config",
+          "visible_when": {
+            "field": "auth_mode",
+            "one_of": ["token", "client_cert"]
+          }
+        },
+        {
+          "key": "default_namespace",
+          "label": "Default namespace (optional)",
+          "type": "text",
+          "placeholder": "default",
+          "description": "Optional initial namespace filter when opening the workbench.",
+          "binding": "config"
+        },
+        {
+          "key": "connect_timeout_secs",
+          "label": "Timeout (seconds)",
+          "type": "number",
+          "default": 15,
+          "binding": "config"
+        },
+        {
+          "key": "skip_tls_verify",
+          "label": "Skip TLS verification",
+          "type": "boolean",
+          "default": false,
+          "description": "Accept self-signed API Server certificates. Use only for trusted clusters.",
+          "binding": "config"
+        }
+      ],
+      "workbench": "io.github.sav7ng.kubernetes.workbench",
+      "capabilities": ["test", "connect", "disconnect"],
+      "actions": [
+        {
+          "id": "parse-kubeconfig",
+          "label": "Parse kubeconfig",
+          "description": "Validates kubeconfig YAML/JSON, lists available contexts, extracts API Server URL and auth mode, and checks reachability.",
+          "variant": "outline",
+          "requires_valid_form": false,
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "type": "workbench",
+      "id": "io.github.sav7ng.kubernetes.workbench",
+      "label": "Kubernetes Console",
+      "icon": "assets/plugin.svg",
+      "description": "Manage Kubernetes Overview, Nodes/Namespaces/Events, Workloads, Pods & Live Logs, Services/Ingresses, ConfigMaps & Masked Secrets, Storage, and YAML.",
+      "ai": {
+        "recommendations": [
+          {
+            "id": "cluster-health",
+            "label": "Inspect cluster & node health",
+            "prompt": "Call get_cluster_overview and list_nodes to inspect Kubernetes version, Ready vs NotReady nodes, Pod phases, resource metrics, and recent Warning events.",
+            "order": 10
+          },
+          {
+            "id": "diagnose-pod",
+            "label": "Diagnose failing or CrashLoop pods",
+            "prompt": "Call list_pods and list_events to find non-running or restarting pods, then inspect get_pod and get_pod_logs (including previous=true if restarted) and summarize root causes.",
+            "order": 20
+          },
+          {
+            "id": "pre-release-readiness",
+            "label": "Run pre-release readiness gate",
+            "prompt": "Call check_cluster_readiness for the target namespace, workloads, and minimum Ready node count to confirm the cluster is healthy before deploying.",
+            "order": 30
+          },
+          {
+            "id": "safe-rollout",
+            "label": "Roll out a container image safely",
+            "prompt": "Inspect the workload with get_workload, confirm target image tag with me, then call rollout_image_and_wait and report rollout status, replica counts, and any failure diagnostics.",
+            "order": 40
+          }
+        ]
+      }
+    },
+    {
+      "type": "command",
+      "id": "io.github.sav7ng.kubernetes.open",
+      "label": "Kubernetes",
+      "description": "Open the Kubernetes Console workbench.",
+      "icon": "assets/plugin.svg",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.sav7ng.kubernetes.workbench",
+        "presentation": "tab",
+        "context": { "source": "shortcut" }
+      }
+    },
+    {
+      "type": "menus",
+      "id": "io.github.sav7ng.kubernetes.menus",
+      "items": [
+        {
+          "location": "appToolbar",
+          "command": "io.github.sav7ng.kubernetes.open",
+          "group": "navigation",
+          "order": 103,
+          "default_visible": true
+        },
+        {
+          "location": "commandPalette",
+          "command": "io.github.sav7ng.kubernetes.open",
+          "group": "navigation",
+          "order": 103
+        }
+      ]
+    },
+    {
+      "type": "mcp",
+      "id": "io.github.sav7ng.kubernetes.mcp",
+      "description": "Expose Kubernetes REST API operations and Release Manager orchestration primitives to built-in and external MCP clients (Secrets are strictly masked).",
+      "ai_tools": true,
+      "external_tools": true,
+      "toolsets": [
+        {
+          "id": "cluster",
+          "title": "Cluster & Nodes",
+          "description": "Cluster overview KPIs, version, nodes, cordoning, and namespaces."
+        },
+        {
+          "id": "workloads",
+          "title": "Workloads",
+          "description": "Inspect Deployments, StatefulSets, DaemonSets, Jobs, CronJobs; scale, restart, update image, rollback, trigger CronJob, and delete."
+        },
+        {
+          "id": "pods",
+          "title": "Pods, Logs & Events",
+          "description": "List/inspect Pods, fetch redacted logs (including previous containers), list Events, and delete/recreate Pods."
+        },
+        {
+          "id": "network",
+          "title": "Services & Ingresses",
+          "description": "Inspect Services, Endpoints readiness, and Ingress routing rules."
+        },
+        {
+          "id": "configs",
+          "title": "Configs & Storage",
+          "description": "Inspect ConfigMaps, Secret metadata/keys (values never exposed), and PVC/PV/StorageClasses."
+        },
+        {
+          "id": "extensions",
+          "title": "CRDs & Helm Releases",
+          "description": "Read-only inspection of CustomResourceDefinitions, custom resources, and Helm v3 releases (sensitive values and Secret manifests redacted)."
+        },
+        {
+          "id": "release",
+          "title": "Release Orchestration",
+          "description": "Cluster readiness gate, synchronous rollout_image_and_wait with failure diagnostics, and Secret-masked YAML inspection."
+        }
+      ],
+      "tools": {
+        "get_cluster_overview": { "toolset": "cluster", "access": "read" },
+        "list_nodes": { "toolset": "cluster", "access": "read" },
+        "get_node": { "toolset": "cluster", "access": "read" },
+        "cordon_node": { "toolset": "cluster", "access": "write" },
+        "drain_node": { "toolset": "cluster", "access": "full" },
+        "list_namespaces": { "toolset": "cluster", "access": "read" },
+        "list_quotas": { "toolset": "cluster", "access": "read" },
+        "list_workloads": { "toolset": "workloads", "access": "read" },
+        "get_workload": { "toolset": "workloads", "access": "read" },
+        "scale_workload": { "toolset": "workloads", "access": "write" },
+        "restart_workload": { "toolset": "workloads", "access": "write" },
+        "update_workload_image": { "toolset": "workloads", "access": "write" },
+        "rollback_deployment": { "toolset": "workloads", "access": "write" },
+        "trigger_cronjob": { "toolset": "workloads", "access": "write" },
+        "suspend_cronjob": { "toolset": "workloads", "access": "write" },
+        "list_hpas": { "toolset": "workloads", "access": "read" },
+        "delete_workload": { "toolset": "workloads", "access": "full" },
+        "list_pods": { "toolset": "pods", "access": "read" },
+        "get_pod": { "toolset": "pods", "access": "read" },
+        "get_pod_logs": { "toolset": "pods", "access": "read" },
+        "list_events": { "toolset": "pods", "access": "read" },
+        "exec_pod_command": { "toolset": "pods", "access": "full" },
+        "delete_pod": { "toolset": "pods", "access": "full" },
+        "list_services": { "toolset": "network", "access": "read" },
+        "get_service_endpoints": { "toolset": "network", "access": "read" },
+        "list_ingresses": { "toolset": "network", "access": "read" },
+        "list_network_policies": { "toolset": "network", "access": "read" },
+        "list_configmaps": { "toolset": "configs", "access": "read" },
+        "get_configmap": { "toolset": "configs", "access": "read" },
+        "list_secrets": { "toolset": "configs", "access": "read" },
+        "list_storage": { "toolset": "configs", "access": "read" },
+        "list_crds": { "toolset": "extensions", "access": "read" },
+        "list_custom_resources": { "toolset": "extensions", "access": "read" },
+        "list_helm_releases": { "toolset": "extensions", "access": "read" },
+        "get_helm_release": { "toolset": "extensions", "access": "read" },
+        "check_cluster_readiness": { "toolset": "release", "access": "read" },
+        "rollout_image_and_wait": { "toolset": "release", "access": "write" },
+        "get_resource_yaml": { "toolset": "release", "access": "read" }
+      }
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "Kubernetes",
+      "description": "在 DBX 内一站式管理 Kubernetes 集群并通过 MCP 暴露 38 个工具：集群概览、节点（Cordon/Drain/Labels）、Quotas/RBAC、工作负载与 HPA/CronJob 启停、Pod（指标/分页/日志/终端/明细）与聚合日志、Service/Ingress/NetworkPolicy/本机端口转发、ConfigMap 增删改与 TLS 证书到期预警 Secret、存储、CRD/Helm v3、YAML 新建 Dry-Run 与 Diff 编辑应用。",
+      "contributions": {
+        "io.github.sav7ng.kubernetes.connection": {
+          "label": "Kubernetes",
+          "description": "通过 Kubernetes REST API 连接集群（1.24+），支持 Kubeconfig（推荐）、Bearer Token 与 mTLS 客户端证书。",
+          "fields": {
+            "display_name": { "label": "连接名称" },
+            "auth_mode": {
+              "label": "认证方式",
+              "description": "选择 Kubeconfig（本地文件或粘贴 YAML/JSON）、Bearer Token 或 mTLS 客户端证书。",
+              "options": {
+                "kubeconfig": "Kubeconfig（推荐）",
+                "token": "Bearer Token",
+                "client_cert": "mTLS 客户端证书"
+              }
+            },
+            "kubeconfig_path": {
+              "label": "Kubeconfig 文件",
+              "placeholder": "~/.kube/config",
+              "description": "选择本地 kubeconfig 文件，或留空并在下方直接粘贴内容。桌面端读取路径，浏览器端自动上传至密钥库。"
+            },
+            "kubeconfig_content": {
+              "label": "Kubeconfig 内容（YAML/JSON）",
+              "description": "可选粘贴 kubeconfig YAML/JSON 内容，托管于 DBX 密钥库。仅支持静态凭据（不执行外部 exec 插件）。"
+            },
+            "kube_context": {
+              "label": "指定 Context（可选）",
+              "placeholder": "留空则使用 current-context",
+              "description": "可选指定要激活的 kubeconfig context 名称。"
+            },
+            "host": {
+              "label": "API Server 主机或 URL",
+              "placeholder": "k8s-api.example.com 或 https://k8s-api.example.com:6443",
+              "description": "填写主机名/IP 或完整的 Kubernetes API Server 地址。"
+            },
+            "port": { "label": "端口" },
+            "scheme": {
+              "label": "协议",
+              "description": "强烈建议使用 https 加密传输凭据；仅在可信内网选择 http（凭据将以明文传输）。"
+            },
+            "bearer_token": {
+              "label": "Bearer Token",
+              "description": "ServiceAccount 或静态 OIDC Bearer Token，保存在 DBX 密钥库中。"
+            },
+            "client_cert_pem": {
+              "label": "客户端证书（PEM/base64）",
+              "description": "PEM 或 base64 编码的客户端 TLS 证书，保存在 DBX 密钥库中。"
+            },
+            "client_key_pem": {
+              "label": "客户端私钥（PEM/base64）",
+              "description": "PEM 或 base64 编码的客户端 TLS 私钥，保存在 DBX 密钥库中。"
+            },
+            "ca_cert_pem": {
+              "label": "CA 证书（可选，PEM/base64）",
+              "description": "用于校验 API Server TLS 证书的集群 CA 证书。"
+            },
+            "default_namespace": {
+              "label": "默认命名空间（可选）",
+              "placeholder": "default",
+              "description": "打开工作台时默认筛选的命名空间。"
+            },
+            "connect_timeout_secs": { "label": "超时时间（秒）" },
+            "skip_tls_verify": {
+              "label": "跳过 TLS 校验",
+              "description": "接受 API Server 自签名证书，仅建议在可信测试集群开启。"
+            }
+          },
+          "actions": {
+            "parse-kubeconfig": {
+              "label": "解析 Kubeconfig",
+              "description": "校验 kubeconfig YAML/JSON，提取可用 context、API Server 地址与认证类型并测试连通性。"
+            }
+          }
+        },
+        "io.github.sav7ng.kubernetes.workbench": {
+          "label": "Kubernetes 控制台",
+          "description": "管理集群概览、节点/命名空间/事件、工作负载、Pod 实时日志、服务与路由、配置与掩码密钥、存储与 YAML。"
+        },
+        "io.github.sav7ng.kubernetes.open": {
+          "label": "Kubernetes",
+          "description": "打开 Kubernetes 控制台工作台。"
+        }
+      }
+    }
+  }
+}

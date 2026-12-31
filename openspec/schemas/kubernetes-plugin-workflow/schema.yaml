@@ -1,0 +1,143 @@
+name: kubernetes-plugin-workflow
+version: 1
+description: |
+  dbx-plugin-kubernetes 基于 OpenSpec 的 DBX 原生插件（零依赖 Go Sidecar + Kubernetes REST API + Kubeconfig/Token/mTLS + MCP 28 Tools + Release 编排原语 + React/AntD）需求、设计、实施、验证与发布摘要工作流。
+  本 schema 只定义项目本地 00-10 产物顺序、模板、依赖关系和插件专用写作契约。
+  不修改 OpenSpec CLI 或任何系统级 openspec-* 技能。
+
+  通用约束：
+  1. 人类可读正文使用中文简体；OpenSpec 固定语法、关键字和结构标题保持英文。
+  2. 保留 Go 包名、RPC 方法名、MCP 工具名、Kubernetes API/Kind/字段名、Manifest 字段与文件路径原文。
+  3. 严禁硬编码或输出真实 IP/内网地址、真实账号、密码、Bearer Token、Kubeconfig、PEM 私钥或签名私钥。
+  4. 进入实现前必须完成 00-08；实现后用 09 验证报告记录事实；归档前用 10 汇总结论。
+
+artifacts:
+  - id: requirement-complexity
+    generates: 00-requirement-complexity.md
+    description: 需求复杂度评估、Review Mode 推导与前置门禁。
+    template: requirement-complexity.md
+    requires: []
+    instruction: |
+      按 PLS 口径评估 Point、Line、Surface、Risk，给出 C1-C5 等级、lean/standard/full 模式和是否允许继续生成 01。
+      必须检查 DBX 插件特有影响面：Manifest/Kubeconfig/权限、Go Sidecar/RPC、Kubernetes REST API/分页/Metrics 降级/RBAC 403、MCP 28 工具与权限、Release Manager 编排原语兼容、React/AntD 沙箱 UI/主题极性/XSS、Secret 脱敏/mTLS/同源重定向、DBX Store 发布规范。
+
+  - id: requirements
+    generates: 01-requirements-summary.md
+    description: 需求澄清、来源裁决、范围边界与验收标准。
+    template: requirements-summary.md
+    requires:
+      - requirement-complexity
+    instruction: |
+      读取 00 的复杂度和阻断结论。以 R-xx 编号列出需求，AC-xx 编号列出验收点。
+      必须声明来源优先级、明确包含/不包含范围，不写具体实现拆分。
+
+  - id: specs
+    generates: specs/**/*.md
+    description: OpenSpec 能力规格增量。
+    template: spec.md
+    requires:
+      - requirements
+    instruction: |
+      使用 OpenSpec delta 格式描述能力变化。Requirement 正文必须包含 MUST 或 SHALL。
+      每个 Requirement 至少包含一个 Scenario，每个 Scenario 必须包含 WHEN 和 THEN。
+
+  - id: solution-options
+    generates: 02-solution-options.md
+    description: 候选方案评估与用户确认记录。
+    template: solution-options.md
+    requires:
+      - requirements
+      - specs
+    instruction: |
+      提供 2-3 个可实施候选方案，从用户价值、插件架构与编排兼容、Kubernetes API/性能兼容、安全/MCP 风险、实现成本五个维度评分。
+      用户未明确确认前，确认状态必须为“待确认”。
+
+  - id: product-interaction-design
+    generates: 03-product-interaction-design.md
+    description: 产品与交互设计，覆盖用户路径、全局 Namespace 切换、工作台 8 大模块、高影响操作确认、Secret 掩码、YAML Diff 与实时日志交互。
+    template: product-interaction-design.md
+    requires:
+      - solution-options
+    instruction: |
+      基于已确认方案展开交互设计，对齐 abcy Ant Design 5 后台规范并兼顾 DBX 浅色/深色主题极性保护与 zh-CN/en 双语。
+      本项目无顶栏只读保护开关且 UI 不提供删除 Namespace/Node/Deployment 入口；高影响操作须通过 Ant Design Modal/Popconfirm 守护。
+
+  - id: implementation-design
+    generates: 04-implementation-design.md
+    description: Go Sidecar、Kubeconfig/Token/mTLS 认证、SSH 隧道 SNI 透传、YAML 序列化、Release 编排原语、MCP Bridge 与 React Workbench 实现设计。
+    template: implementation-design.md
+    requires:
+      - product-interaction-design
+    instruction: |
+      说明变更如何落在 manifest.json、backend/（dbxsdk/k8s/service/mcp/plugin）和 ui-src/（bridge/context/components/pages/utils/theme）。
+      明确 Kubeconfig YAML/JSON 解析、同源 CheckRedirect、EncodeSegment 路径安全、分页上限、Metrics 降级、Pod 日志脱敏截断与 Release Manager 编排语义。
+
+  - id: protocol-security-impact
+    generates: 05-protocol-security-impact.md
+    description: Manifest 权限、默认 https:6443、Secret Store、RedactAndTruncate、CheckRedirect、Secret 零外泄、MCP 权限分级与 SafeHtml XSS 影响评估。
+    template: protocol-security-impact.md
+    requires:
+      - implementation-design
+    instruction: |
+      评估最小权限、默认 https:6443 与内网 http 警示、凭据隔离、stdout/stderr 纪律、先脱敏再截断（RedactAndTruncate + AllSecrets 含 Bearer/PEM/Kubeconfig）、同源重定向校验、MCP read/write/full 映射、Secret 掩码与 SafeHtml DOMPurify+DOMParser 清洗。
+
+  - id: store-release-impact
+    generates: 06-store-release-impact.md
+    description: DBX Store 元数据、五平台 .dbxp 构建、Apache-2.0 协议、本地化与发布影响。
+    template: store-release-impact.md
+    requires:
+      - product-interaction-design
+      - implementation-design
+      - protocol-security-impact
+    instruction: |
+      判断本 change 对 manifest.json、.dbx-store.json、dbx-plugin.toml、五平台 .dbxp 构建、Apache-2.0 LICENSE、README 和 DBX Store 候选 PR 的影响。
+
+  - id: iteration-plan
+    generates: 07-iteration-plan.md
+    description: Sprint/里程碑计划、复杂度聚合、依赖与风险。
+    template: iteration-plan.md
+    requires:
+      - store-release-impact
+    instruction: |
+      按 PLS 聚合判断是否拆 Sprint。列出目标、范围、依赖、验收入口与状态。
+
+  - id: tasks
+    generates: 08-tasks.md
+    description: 可执行任务清单，精确到文件/模块并包含验证任务。
+    template: tasks.md
+    requires:
+      - iteration-plan
+    instruction: |
+      任务必须可勾选、可验证，并关联 R-xx/AC-xx。
+      验证任务须包含 OpenSpec、Schema、Manifest/MCP 一致性、Go 测试、UI typecheck/test/build、.dbxp 打包、Logo 校验及手工场景。
+
+  - id: verification-report
+    generates: 09-verification-report.md
+    description: 实施后的验证报告，记录计划对照、测试证据、遗留风险和归档建议。
+    template: verification-report.md
+    requires:
+      - tasks
+    instruction: |
+      只记录已发生的实施和验证事实。未完成任务或验证失败时必须标记为暂不建议归档。
+
+  - id: release-summary
+    generates: 10-release-summary.md
+    description: 归档前发布摘要，记录最终能力、验证结论、限制和后续事项。
+    template: release-summary.md
+    requires:
+      - verification-report
+    instruction: |
+      引用 09 的验证结论和 specs 变化，列明 DBX Store 提交、实机 MCP 验收及后续 Sprint 2（如交互式 Pod exec）规划。
+
+apply:
+  requires:
+    - tasks
+  tracks: 08-tasks.md
+  instruction: |
+    apply 前读取 00-08、specs 和 .agents/rules/。
+    只实现当前 Sprint 任务，严禁硬编码真实 IP 或明文凭据，严格遵守分页上限、EncodeSegment 路径防护、Secret 掩码、SafeHtml 清洗与主题极性保护。
+
+verify:
+  instruction: |
+    verify 读取 00-08、specs、实际测试输出与构建证据，产出 09。
+    核心校验命令：openspec schema validate kubernetes-plugin-workflow、openspec validate --specs --strict、cd backend && go test -v -race ./... && go vet ./... && go build .、pnpm --dir ui-src run typecheck && pnpm --dir ui-src run test && pnpm --dir ui-src run build、node scripts/package-target.mjs、node ../scripts/verify-logos.mjs。

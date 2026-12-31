@@ -1,0 +1,16 @@
+---
+description: dbx-plugin-kubernetes architecture boundaries for zero-dep Go Sidecar, Kubernetes REST API, Kubeconfig/mTLS, SSH tunnel SNI, MCP, and React Workbench.
+---
+
+# Kubernetes Plugin Architecture
+
+- All HTTP/HTTPS communication with Kubernetes API servers MUST happen inside the Go Sidecar (`backend/internal/k8s/`). The sandboxed React UI never calls kube-apiserver directly and never holds kubeconfig/tokens/private keys.
+- Maintain a clear zero-external-dependency layer split in `backend/` (Go 1.26 stdlib only):
+  - `main.go`: entrypoint, version handshake (`buildVersion` matches `manifest.json`).
+  - `internal/dbxsdk`: DBX JSON-RPC v1 SDK wrapper.
+  - `internal/k8s`: Kubernetes REST API client, pure-Go RFC 6455 WebSocket client (`ws.go`, `v4.channel.k8s.io`), zero-dep Kubeconfig YAML/JSON parser, CA/mTLS loader, SSH tunnel `DialContext` preserving TLS SNI (`ServerName`), same-origin `CheckRedirect`, `EncodeSegment` path traversal guard, `RedactAndTruncate` + `AllSecrets()`, and pure-Go YAML serializer (`StripManagedFields` / `MaskSecretObject`).
+  - `internal/service`: domain orchestration (`dashboard`, `cluster`, `workloads`, `pods`, `exec`, `portforward`, `network`, `configs`, `extensions`, `resource`, `release`).
+  - `internal/mcp`: 7 toolsets and 33 MCP tools (`mcp/tools` describes only; `mcp/call` executes with lifecycle session pool reuse).
+  - `internal/plugin`: JSON-RPC routing, `connection/test|connect|disconnect|action` (`parse-kubeconfig`, closing exec/port-forward sessions on disconnect).
+- **Kubernetes Query Bounds & Degradation**: Always clamp list `limit` (default 200, max 500). Cap Pod log reads to 512KB (`tailLines` 1..2000). Degrade gracefully when `metrics.k8s.io/v1beta1` is absent or when individual resources return RBAC 403 (`partialErrors`).
+- Sidecar `stdout` MUST carry only JSON-RPC 2.0 protocol lines; write all logs to `stderr`.

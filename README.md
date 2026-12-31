@@ -11,7 +11,7 @@
 <a href="https://github.com/sav7ng/dbx-plugin-kubernetes/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-kubernetes/ci.yml?branch=main&style=flat-square" /></a>
 <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-kubernetes.svg?style=flat-square" /></a>
 <img alt="Kubernetes 1.24+" src="https://img.shields.io/badge/Kubernetes-1.24%2B-0891b2?style=flat-square" />
-<img alt="MCP 33 Tools" src="https://img.shields.io/badge/MCP-33%20Tools-0ea5e9?style=flat-square" />
+<img alt="MCP 38 Tools" src="https://img.shields.io/badge/MCP-38%20Tools-0ea5e9?style=flat-square" />
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
 <a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
@@ -24,7 +24,7 @@
 
 ## dbx-plugin-kubernetes 是什么？
 
-`dbx-plugin-kubernetes` 是一款专为 [DBX](https://dbxio.com) 打造的开源 Kubernetes 原生插件，通过**零外部依赖的 Go Native Sidecar** 直接对接 [Kubernetes REST API](https://kubernetes.io/zh-cn/docs/reference/kubernetes-api/)。无需离开 DBX，即可在统一风格的控制台内完成集群巡检、节点调度管理、工作负载运维（扩缩容、滚动重启、更新镜像、版本回滚、触发 CronJob）、Pod 实时日志与交互终端、Service/Ingress 路由与本机端口转发、ConfigMap 与默认掩码 Secret、存储资源、CRD / Helm v3 只读视图、YAML Diff 应用，并通过 **DBX MCP Server** 将 33 个工具安全暴露给 Claude Code、Cursor、Windsurf、DBX 内置 AI 助手与后续发版编排控制者插件。
+`dbx-plugin-kubernetes` 是一款专为 [DBX](https://dbxio.com) 打造的开源 Kubernetes 原生插件，通过**零外部依赖的 Go Native Sidecar** 直接对接 [Kubernetes REST API](https://kubernetes.io/zh-cn/docs/reference/kubernetes-api/)。无需离开 DBX，即可在统一风格的控制台内完成集群巡检、节点调度/驱逐/标签编辑、工作负载运维（扩缩容、滚动重启、更新镜像、版本回滚、CronJob 触发与暂停/恢复、HPA 监控、多 Pod 聚合日志）、Pod 分页与指标监控/实时日志/交互终端、Service/Ingress/NetworkPolicy 路由与本机端口转发、ConfigMap 增删改与 TLS 证书到期预警/默认掩码 Secret、存储/Quota/RBAC 治理视图、CRD / Helm v3 只读视图、带行号 `YamlCodeEditor` 与 YAML 新建/Diff 应用，并通过 **DBX MCP Server** 将 38 个工具安全暴露给 Claude Code、Cursor、Windsurf、DBX 内置 AI 助手与后续发版编排控制者插件。
 
 - **Plugin ID**：`io.github.sav7ng.kubernetes`
 - **External MCP Prefix**：`dbx_kubernetes__*`
@@ -69,28 +69,28 @@
 **控制面板（Workbench）**：React 18 + Ant Design 5 + `MemoryRouter`，无缝对齐 `sav7ng` DBX 插件统一视觉规范
 
 - [x] **集群概览（`/`）**：4 项 KPI 卡片、零依赖 SVG Pod 状态环形图与双列节点资源条（无 Metrics Server 自动降级）、Kuboard 风格 `.k8s-node-grid` 紧凑节点网格、近期 Warning 事件与 SWR 缓存时间
-- [x] **集群资源（`/cluster`）**：Nodes（Cordon/Uncordon 确认、节点详情抽屉含 Labels/Taints/Conditions/Pods）、Namespaces（一键切换全局命名空间、新建弹窗）、Events（Normal/Warning 筛选）
-- [x] **工作负载（`/workloads`）**：Deployments / StatefulSets / DaemonSets / Jobs / CronJobs 统一 Tabs；支持星标置顶、扩缩容、滚动重启、更新镜像、ReplicaSet 历史与回滚、手动触发 CronJob
-- [x] **容器组（`/pods`）**：Phase/Node/关键字筛选与重启次数高亮；`PodLogDrawer` 实时日志抽屉；`PodExecDrawer` 交互式终端（纯 Go WebSocket `v4.channel.k8s.io` + `@xterm/xterm`，双通道推送/轮询与自动窗口适配）；重建 Pod 确认弹窗
-- [x] **服务与路由（`/network`）**：Services（Endpoints 就绪数与地址详情抽屉、一键转发）、Ingresses 路由规则表与 **Port Forwards 本机回环端口转发管理**（严格绑定 `127.0.0.1`，支持 K8s < 1.30 `kubectl` 命令降级提示）
-- [x] **配置与密钥（`/configs`）**：ConfigMaps 查看/编辑；Secrets 列表无明文、详情页**所有值默认掩码 `••••••`**，仅支持单 Key 内存显隐与 Base64 解码
+- [x] **集群资源（`/cluster`）**：Nodes（Cordon/Uncordon、**安全驱逐 Drain** 确认、节点详情抽屉含 Labels 增删编辑/Taints/Conditions/Pods）、Namespaces（一键切换全局命名空间、新建弹窗）、**ResourceQuotas**、**RBAC（ServiceAccount / Role / ClusterRole）只读视图**、Events（Normal/Warning 筛选）
+- [x] **工作负载（`/workloads`）**：Deployments / StatefulSets / DaemonSets / Jobs / CronJobs / **HPAs** 统一 Tabs；支持星标置顶、扩缩容、滚动重启、更新镜像、ReplicaSet 历史与回滚、手动触发与**暂停/恢复 CronJob**、**多 Pod 聚合日志**
+- [x] **容器组（`/pods`）**：**`continue` 服务端分页与 `metrics.k8s.io` 实时 CPU/Mem 指标合并**、Phase/Node/关键字筛选与重启次数高亮；`PodDetailDrawer`（含 **Env 引用/脱敏、探针、Requests/Limits 与挂载卷**）；`PodLogDrawer` 实时日志抽屉；`PodExecDrawer` 交互式终端（纯 Go WebSocket `v4.channel.k8s.io` + `@xterm/xterm`，双通道推送/轮询与自动窗口适配）；重建 Pod 确认弹窗
+- [x] **服务与路由（`/network`）**：Services（Endpoints 就绪数与地址详情抽屉、一键转发）、Ingresses 路由规则表、**NetworkPolicies 只读视图**与 **Port Forwards 本机回环端口转发管理**（严格绑定 `127.0.0.1`，支持 K8s < 1.30 `kubectl` 命令降级提示）
+- [x] **配置与密钥（`/configs`）**：ConfigMaps **新建弹窗与 Key 增删编辑**；Secrets 列表无明文、**TLS Secret 基于 `crypto/x509` 解析 `tls.crt` 过期时间与预警标签**，详情页**所有值默认掩码 `••••••`**，仅支持单 Key 内存显隐与 Base64 解码
 - [x] **存储资源（`/storage`）**：PVCs / PVs / StorageClasses
 - [x] **扩展资源（`/extensions`）**：CRDs 与动态 Custom Resource 只读浏览（支持只读 YAML）；Helm v3 Release 历史、Notes、敏感键脱敏 Values YAML 与资源索引表（不返回 Secret 清单原文）
-- [x] **通用 `ResourceYamlDrawer`**：默认剥离 `managedFields`，基于 `js-yaml` 实现语法校验与变更 **Diff 预览确认后应用**
-- [x] **连接与 MCP（`/mcp`）**：集群/Metrics/RBAC 自检诊断与 33 个 MCP 工具目录（支持 Toolset 筛选与一键复制）
+- [x] **通用 `YamlCodeEditor`、`CreateResourceModal` 与 `ResourceYamlDrawer`**：内置零 CDN 带行号与 Tab 2 空格缩进的 `YamlCodeEditor`；顶栏 **`+ YAML` 从模板/多文档新建资源**（支持 Server-Side Dry-Run 预检，**禁止通用创建 Secret**）；`ResourceYamlDrawer` 默认剥离 `managedFields`，基于 `js-yaml` 实现语法校验与变更 **Diff 预览确认后应用**
+- [x] **连接与 MCP（`/mcp`）**：集群/Metrics/RBAC 自检诊断与 38 个 MCP 工具目录（支持 Toolset 筛选与一键复制）
 
-**MCP 能力（7 Toolsets · 33 Tools）**：严格按最小权限分级，凭据永不经过模型
+**MCP 能力（7 Toolsets · 38 Tools）**：严格按最小权限分级，凭据永不经过模型
 
-- [x] **只读（`read` · 23 个）**：标记 `readOnlyHint: true`，涵盖集群概览、节点、命名空间、工作负载、Pod/日志/事件、Service/Endpoints/Ingress、ConfigMap/Secret 元数据、存储资源、CRD/Helm v3 只读查询、发版门禁检查与脱敏 YAML 获取
-- [x] **读写流转（`write` · 7 个）**：支持节点 Cordon/Uncordon、工作负载扩缩容/滚动重启/更新镜像/Deployment 回滚、手动触发 CronJob 与发版同步等待原语
-- [x] **高危操作（`full` · 3 个）**：涵盖 `delete_workload`、`exec_pod_command`、`delete_pod`，默认受 DBX 高危权限管控
+- [x] **只读（`read` · 26 个）**：标记 `readOnlyHint: true`，涵盖集群概览、节点、命名空间、**Quotas**、工作负载、**HPAs**、Pod/日志/事件、Service/Endpoints/Ingress/**NetworkPolicies**、ConfigMap/Secret 元数据、存储资源、CRD/Helm v3 只读查询、发版门禁检查与脱敏 YAML 获取
+- [x] **读写流转（`write` · 8 个）**：支持节点 Cordon/Uncordon、工作负载扩缩容/滚动重启/更新镜像/Deployment 回滚、手动触发与**暂停/恢复 CronJob** 与发版同步等待原语
+- [x] **高危操作（`full` · 4 个）**：涵盖 `drain_node`、`delete_workload`、`exec_pod_command`、`delete_pod`，默认受 DBX 高危权限管控
 
 | Toolset | 说明 | 工具数量 |
 | :--- | :--- | :---: |
-| `cluster` | 集群概览、节点列表与详情、Cordon/Uncordon、命名空间列表 | 5 |
-| `workloads` | 工作负载查询、扩缩容、滚动重启、更新镜像、回滚、触发 CronJob、删除（`full`） | 8 |
+| `cluster` | 集群概览、节点列表与详情、Cordon/Uncordon、`drain_node`（`full`）、命名空间、Quotas | 7 |
+| `workloads` | 工作负载查询、扩缩容、滚动重启、更新镜像、回滚、CronJob 触发与暂停/恢复、HPAs、删除（`full`） | 10 |
 | `pods` | Pod 列表/详情、脱敏日志、`exec_pod_command`（`full`，1–30s，64KB 脱敏）、事件、重建/删除（`full`） | 6 |
-| `network` | Services、Endpoints 就绪地址、Ingresses 路由规则 | 3 |
+| `network` | Services、Endpoints 就绪地址、Ingresses 路由规则、NetworkPolicies | 4 |
 | `configs` | ConfigMaps 读取、Secret 元数据与 Key 名（**零明文**）、PVC/PV/StorageClass | 4 |
 | `extensions` | `list_crds`、`list_custom_resources`、`list_helm_releases`、`get_helm_release`（脱敏只读） | 4 |
 | `release` | `check_cluster_readiness`、`rollout_image_and_wait`、`get_resource_yaml` | 3 |
@@ -120,7 +120,7 @@
 | <a href="https://github.com/sav7ng/dbx-plugin-zentao"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-zentao/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-zentao" /></a> | **[dbx-plugin-zentao](https://github.com/sav7ng/dbx-plugin-zentao)** | ZenTao 20.4+ | 我的地盘、工作报告、消息中心、需求/项目/执行/任务工时、Bug 跟踪 | 40 | 已上架 DBX Store |
 | <a href="https://github.com/sav7ng/dbx-plugin-xxl-job"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-xxl-job/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-xxl-job" /></a> | **[dbx-plugin-xxl-job](https://github.com/sav7ng/dbx-plugin-xxl-job)** | XXL-JOB 2.3.x / 2.4.0 / 3.x | 可视化控制台、任务调度与实时日志查看、AI 发版编排 | 27 | 已上架 DBX Store |
 | <a href="https://github.com/sav7ng/dbx-plugin-jenkins"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-jenkins/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-jenkins" /></a> | **[dbx-plugin-jenkins](https://github.com/sav7ng/dbx-plugin-jenkins)** | Jenkins 2.x LTS / Weekly | Folder/Multibranch、参数化构建、Pipeline 阶段、实时增量日志、发版门禁 | 24 | 已上架 DBX Store |
-| <a href="https://github.com/sav7ng/dbx-plugin-kubernetes"><img src="./assets/plugin.svg" width="32" height="32" alt="dbx-plugin-kubernetes" /></a> | **[dbx-plugin-kubernetes](https://github.com/sav7ng/dbx-plugin-kubernetes)**（当前项目） | Kubernetes 1.24+ | 集群概览、工作负载/回滚、Pod 实时日志与终端、本机端口转发、CRD/Helm v3 只读、YAML Diff、发版门禁 | 33 | v0.2.0 开发完成 |
+| <a href="https://github.com/sav7ng/dbx-plugin-kubernetes"><img src="./assets/plugin.svg" width="32" height="32" alt="dbx-plugin-kubernetes" /></a> | **[dbx-plugin-kubernetes](https://github.com/sav7ng/dbx-plugin-kubernetes)**（当前项目） | Kubernetes 1.24+ | 集群概览、工作负载/回滚/HPA、节点驱逐与标签、Pod 分页与指标/实时日志与终端、本机端口转发、ConfigMap 增删改/TLS 预警、Quotas/RBAC/NetworkPolicy、CRD/Helm v3 只读、YAML 新建与 Diff、发版门禁 | 38 | v0.1.0 开发完成 |
 | 🧩 | **更多研发 / 运维插件** | — | 持续按同一视觉与 MCP 联动规范扩展 | — | Coming Soon |
 
 > **跨插件 AI 联动示例**：在 DBX AI 助手或 Claude Code / Cursor 中同时启用 `dbx-plugin-zentao`、`dbx-plugin-jenkins`、`dbx-plugin-kubernetes` 与 `dbx-plugin-xxl-job` 后，可一句话串联**「查询禅道待发布任务 → 触发 Jenkins 发版流水线并等待构建终态 → 在 Kubernetes 执行集群就绪门禁与安全滚动更新 → 检查执行器健康度并启停/触发 XXL-JOB 任务、追踪实时日志 → 回写禅道任务状态、工时与今日工作日报」**。

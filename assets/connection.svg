@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Kubernetes Connection" data-brand-style="sav7ng-ceramic-halo">
+  <defs>
+    <linearGradient id="k8s-conn-halo" x1="2.6" y1="2.6" x2="61.4" y2="61.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#0891b2" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#0e7490" stop-opacity="0.82" />
+    </linearGradient>
+    <linearGradient id="k8s-conn-ceramic" x1="5.6" y1="5.6" x2="58.4" y2="58.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="58%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#eef2f6" />
+    </linearGradient>
+    <radialGradient id="k8s-conn-wash" cx="49" cy="13" r="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#67e8f9" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="k8s-conn-sheen" cx="14" cy="51" r="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#67e8f9" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="k8s-conn-accent" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0891b2" />
+      <stop offset="100%" stop-color="#0e7490" />
+    </linearGradient>
+    <clipPath id="k8s-conn-clip">
+      <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" />
+    </clipPath>
+  </defs>
+  <rect x="2.6" y="2.6" width="58.8" height="58.8" rx="16.4" fill="none" stroke="url(#k8s-conn-halo)" stroke-width="1.8" />
+  <g clip-path="url(#k8s-conn-clip)">
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" fill="url(#k8s-conn-ceramic)" />
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#k8s-conn-wash)" />
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#k8s-conn-sheen)" />
+  </g>
+  <rect x="6.1" y="6.1" width="51.8" height="51.8" rx="12.9" fill="none" stroke="#cbd5e1" stroke-opacity="0.72" stroke-width="1" />
+  <rect x="7" y="7" width="50" height="50" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="0.9" />
+  <g transform="translate(32 32) scale(0.94) translate(-32 -32)">
+    <polygon points="32,12.5 48.9,22.2 48.9,41.8 32,51.5 15.1,41.8 15.1,22.2" fill="#67e8f9" fill-opacity="0.22" stroke="url(#k8s-conn-accent)" stroke-width="2.6" stroke-linejoin="round" />
+    <circle cx="32" cy="32" r="9.6" fill="none" stroke="url(#k8s-conn-accent)" stroke-width="3.0" />
+    <line x1="32" y1="16" x2="32" y2="27" stroke="url(#k8s-conn-accent)" stroke-width="2.8" stroke-linecap="round" />
+    <line x1="45.8" y1="40" x2="36.2" y2="34.5" stroke="url(#k8s-conn-accent)" stroke-width="2.8" stroke-linecap="round" />
+    <line x1="18.2" y1="40" x2="27.8" y2="34.5" stroke="url(#k8s-conn-accent)" stroke-width="2.8" stroke-linecap="round" />
+    <circle cx="32" cy="32" r="5.0" fill="url(#k8s-conn-accent)" />
+    <circle cx="32" cy="32" r="2.0" fill="#ffffff" />
+  </g>
+</svg>
