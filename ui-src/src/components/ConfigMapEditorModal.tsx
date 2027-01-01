@@ -10,6 +10,7 @@ import {
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -221,14 +222,18 @@ export const ConfigMapEditorModal: React.FC<ConfigMapEditorModalProps> = ({
 
               {section === 'metadata' ? (
                 <Descriptions size="small" bordered column={2}>
-                  <Descriptions.Item label="Namespace"><span className="mono-text">{detail.namespace}</span></Descriptions.Item>
+                  <Descriptions.Item label={isEn ? 'Namespace' : '命名空间'}><span className="mono-text">{detail.namespace}</span></Descriptions.Item>
                   <Descriptions.Item label={isEn ? 'Name' : '名称'}><span className="mono-text">{detail.name}</span></Descriptions.Item>
                   <Descriptions.Item label="ResourceVersion"><span className="mono-text">{detail.resourceVersion || '-'}</span></Descriptions.Item>
-                  <Descriptions.Item label="Immutable">{isImmutable ? 'true' : 'false'}</Descriptions.Item>
-                  <Descriptions.Item label="Labels" span={2}>
+                  <Descriptions.Item label={isEn ? 'Immutable' : '不可修改'}>
+                    {isImmutable ? (isEn ? 'true' : '是 (true)') : (isEn ? 'false' : '否 (false)')}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={isEn ? 'Labels' : '标签 (Labels)'} span={2}>
                     <Space wrap size={[4, 4]}>
                       {Object.entries(detail.labels || {}).map(([k, v]) => (
-                        <Tag key={k} className="mono-text">{`${k}=${v}`}</Tag>
+                        <Tooltip key={k} title={`${k}=${v}`}>
+                          <Tag className="mono-text k8s-ellipsis-tag">{`${k}=${v}`}</Tag>
+                        </Tooltip>
                       ))}
                       {Object.keys(detail.labels || {}).length === 0 && '-'}
                     </Space>

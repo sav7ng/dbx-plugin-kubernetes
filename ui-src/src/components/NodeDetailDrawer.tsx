@@ -124,9 +124,11 @@ export const NodeDetailDrawer: React.FC = () => {
               <Flex vertical gap={8}>
                 <Space wrap size={[4, 4]}>
                   {Object.entries(labels).map(([k, v]) => (
-                    <Tag key={k} closable onClose={(e) => { e.preventDefault(); void patchLabel(k, null); }} className="mono-text">
-                      {`${k}=${v}`}
-                    </Tag>
+                    <Tooltip key={k} title={`${k}=${v}`}>
+                      <Tag closable onClose={(e) => { e.preventDefault(); void patchLabel(k, null); }} className="mono-text k8s-ellipsis-tag">
+                        {`${k}=${v}`}
+                      </Tag>
+                    </Tooltip>
                   ))}
                 </Space>
                 <Space size={6}>

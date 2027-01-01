@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Descriptions, Flex, Input, Select, Space, Spin, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Descriptions, Flex, Input, Select, Space, Spin, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { DashboardOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
@@ -138,8 +138,12 @@ export const ConnectionMcpPage: React.FC = () => {
           <Spin spinning={metaLoading}>
           <Descriptions size="small" column={1} labelStyle={{ width: 130, color: 'var(--k8s-text-tertiary)' }}>
             <Descriptions.Item label={isEn ? 'Cluster Name' : '名称'}>
-              <Space size={6}>
-                <Typography.Text strong>{connectionName}</Typography.Text>
+              <Space size={[6, 4]} wrap style={{ maxWidth: '100%' }}>
+                <Tooltip title={connectionName}>
+                  <Typography.Text strong ellipsis style={{ maxWidth: 260 }}>
+                    {connectionName}
+                  </Typography.Text>
+                </Tooltip>
                 {metaLoading && !status?.connected ? (
                   <Tag color="processing" style={{ margin: 0 }}>{isEn ? 'Checking' : '检测中'}</Tag>
                 ) : (
@@ -148,9 +152,15 @@ export const ConnectionMcpPage: React.FC = () => {
               </Space>
             </Descriptions.Item>
             <Descriptions.Item label={isEn ? 'Auth Mode' : '认证方式'}>
-              <Space size={4}>
+              <Space size={[4, 4]} wrap style={{ maxWidth: '100%' }}>
                 {status?.authMode ? <TermTag term={describeAuthMode(status.authMode)} isEn={isEn} style={{ margin: 0 }} /> : <Tag style={{ margin: 0 }}>-</Tag>}
-                {status?.contextName && <Tag color="blue" style={{ margin: 0 }}>{status.contextName}</Tag>}
+                {status?.contextName && (
+                  <Tooltip title={status.contextName}>
+                    <Tag color="blue" className="k8s-ellipsis-tag mono-text" style={{ margin: 0 }}>
+                      {status.contextName}
+                    </Tag>
+                  </Tooltip>
+                )}
               </Space>
             </Descriptions.Item>
             <Descriptions.Item label="API Server">
@@ -201,7 +211,11 @@ export const ConnectionMcpPage: React.FC = () => {
               <CopyableId value="dbx_kubernetes__" />
             </Descriptions.Item>
             <Descriptions.Item label={isEn ? 'Default Namespace' : '默认命名空间'}>
-              <Tag color="cyan" className="mono-text" style={{ margin: 0 }}>{status?.defaultNamespace || namespace || 'default'}</Tag>
+              <Tooltip title={status?.defaultNamespace || namespace || 'default'}>
+                <Tag color="cyan" className="mono-text k8s-ellipsis-tag" style={{ margin: 0 }}>
+                  {status?.defaultNamespace || namespace || 'default'}
+                </Tag>
+              </Tooltip>
             </Descriptions.Item>
           </Descriptions>
           {(checking || rbac.length > 0) && (

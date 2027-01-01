@@ -9,6 +9,7 @@ import {
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import {
@@ -27,7 +28,9 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { storageGet, storageSet } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
+import { describeAuthMode, describeStatus, formatTermLabel } from '../utils/k8sTerms';
 import { filterAndSortNamespaces } from '../utils/namespaceSwitcher';
+import { TermTag } from './TermTag';
 
 const SHOW_ALL_NS_KEY = 'global:switcher-show-all-ns';
 
@@ -200,7 +203,7 @@ export const ClusterNamespaceSwitcherModal: React.FC = () => {
                     ) : (
                       <K8sHelmIcon size={16} />
                     )}
-                    <span className="k8s-switcher-cluster-name">{conn.name}</span>
+                    <span className="k8s-switcher-cluster-name" title={conn.name}>{conn.name}</span>
                     <span
                       className={`k8s-switcher-dot ${conn.connected || isActive ? 'k8s-switcher-dot--ready' : ''}`}
                     />
@@ -254,23 +257,25 @@ export const ClusterNamespaceSwitcherModal: React.FC = () => {
           <div className="k8s-switcher-info-card">
             <div className="k8s-switcher-banner">
               <span className="k8s-switcher-radio" />
-              <span className="k8s-switcher-banner-title">
+              <span className="k8s-switcher-banner-title" title={connectionId ? connectionName : undefined}>
                 {connectionId
                   ? connectionName
                   : (isEn ? 'No cluster selected' : '未选择集群')}
               </span>
               <Space size={6} style={{ marginLeft: 'auto', flexShrink: 0 }}>
                 {activeVersion && (
-                  <span className="k8s-switcher-banner-pill mono-text">{activeVersion}</span>
+                  <Tooltip title={activeVersion}>
+                    <span className="k8s-switcher-banner-pill mono-text">{activeVersion}</span>
+                  </Tooltip>
                 )}
                 <span className="k8s-switcher-banner-pill">
                   {connectingConnectionId
                     ? (isEn ? 'Connecting' : '连接中')
                     : status?.connected
-                      ? 'Ready'
+                      ? (isEn ? 'Ready' : '已就绪')
                       : connectionId
                         ? (isEn ? 'Active' : '已选中')
-                        : 'Idle'}
+                        : (isEn ? 'Idle' : '未连接')}
                 </span>
               </Space>
             </div>
@@ -278,25 +283,41 @@ export const ClusterNamespaceSwitcherModal: React.FC = () => {
             <div className="k8s-switcher-info-body">
               <div className="k8s-switcher-kv">
                 <span className="k8s-switcher-kv-label">API Server</span>
-                <span className="k8s-switcher-kv-value mono-text">{activeServerUrl}</span>
+                <Tooltip title={activeServerUrl !== '-' ? activeServerUrl : undefined}>
+                  <span className="k8s-switcher-kv-value mono-text">{activeServerUrl}</span>
+                </Tooltip>
               </div>
               <div className="k8s-switcher-kv">
                 <span className="k8s-switcher-kv-label">{isEn ? 'Auth / Context' : '认证 / Context'}</span>
-                <Space size={4} wrap>
-                  <Tag style={{ margin: 0 }}>{activeAuthMode || '-'}</Tag>
-                  {activeContext && <Tag color="blue" style={{ margin: 0 }}>{activeContext}</Tag>}
+                <Space size={[4, 4]} wrap style={{ maxWidth: '100%' }}>
+                  {activeAuthMode ? (
+                    <TermTag term={describeAuthMode(activeAuthMode)} isEn={isEn} style={{ margin: 0 }} />
+                  ) : (
+                    <Tag style={{ margin: 0 }}>-</Tag>
+                  )}
+                  {activeContext && (
+                    <Tooltip title={activeContext}>
+                      <Tag color="blue" className="k8s-ellipsis-tag mono-text" style={{ margin: 0 }}>
+                        {activeContext}
+                      </Tag>
+                    </Tooltip>
+                  )}
                   {status && (
                     <Tag color={status.metricsAvailable ? 'success' : 'default'} style={{ margin: 0 }}>
-                      {status.metricsAvailable ? 'Metrics OK' : 'Metrics N/A'}
+                      {status.metricsAvailable
+                        ? (isEn ? 'Metrics OK' : '指标可用')
+                        : (isEn ? 'Metrics N/A' : '无指标服务')}
                     </Tag>
                   )}
                 </Space>
               </div>
               <div className="k8s-switcher-kv">
                 <span className="k8s-switcher-kv-label">{isEn ? 'Namespace' : '命名空间'}</span>
-                <Tag color="cyan" className="mono-text" style={{ margin: 0 }}>
-                  {namespace || t.allNamespaces}
-                </Tag>
+                <Tooltip title={namespace || t.allNamespaces}>
+                  <Tag color="cyan" className="mono-text k8s-ellipsis-tag" style={{ margin: 0 }}>
+                    {namespace || t.allNamespaces}
+                  </Tag>
+                </Tooltip>
               </div>
 
               <div className="k8s-switcher-inline-actions">
@@ -399,7 +420,7 @@ export const ClusterNamespaceSwitcherModal: React.FC = () => {
                       <span className="k8s-switcher-ns-label">{t.allNamespaces}</span>
                     </span>
                     <span className="k8s-switcher-ns-phase-col">
-                      <span className="k8s-switcher-phase-pill">All</span>
+                      <span className="k8s-switcher-phase-pill">{isEn ? 'All' : '全部'}</span>
                     </span>
                   </div>
 
@@ -436,13 +457,14 @@ export const ClusterNamespaceSwitcherModal: React.FC = () => {
                               className={`k8s-switcher-ns-dot ${ns.status === 'Active' ? 'k8s-switcher-ns-dot--active' : 'k8s-switcher-ns-dot--warn'}`}
                             />
                           )}
-                          <span className="k8s-switcher-ns-label mono-text">{ns.name}</span>
+                          <span className="k8s-switcher-ns-label mono-text" title={ns.name}>{ns.name}</span>
                         </span>
                         <span className="k8s-switcher-ns-phase-col">
                           <span
                             className={`k8s-switcher-phase-pill ${ns.status === 'Active' ? 'k8s-switcher-phase-pill--active' : 'k8s-switcher-phase-pill--warn'}`}
+                            title={ns.status || 'Active'}
                           >
-                            {ns.status || 'Active'}
+                            {formatTermLabel(describeStatus(ns.status || 'Active'), isEn)}
                           </span>
                         </span>
                       </div>

@@ -195,13 +195,21 @@ export const PodDetailDrawer: React.FC = () => {
                       {(cd.probes || []).length > 0 && (
                         <Space wrap size={4}>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{isEn ? 'Probes:' : '健康探针:'}</Typography.Text>
-                          {cd.probes!.map((p, i) => <Tag key={i} color="cyan">{p}</Tag>)}
+                          {cd.probes!.map((p, i) => (
+                            <Tooltip key={i} title={p}>
+                              <Tag color="cyan" className="k8s-ellipsis-tag">{p}</Tag>
+                            </Tooltip>
+                          ))}
                         </Space>
                       )}
                       {(cd.volumeMounts || []).length > 0 && (
                         <Space wrap size={4}>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{isEn ? 'Mounts:' : '挂载卷:'}</Typography.Text>
-                          {cd.volumeMounts!.map((vm, i) => <Tag key={i} className="mono-text">{vm}</Tag>)}
+                          {cd.volumeMounts!.map((vm, i) => (
+                            <Tooltip key={i} title={vm}>
+                              <Tag className="mono-text k8s-ellipsis-tag">{vm}</Tag>
+                            </Tooltip>
+                          ))}
                         </Space>
                       )}
                       {(cd.env || []).length > 0 && (

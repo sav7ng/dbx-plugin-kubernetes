@@ -419,12 +419,20 @@ export const WorkloadDetailPage: React.FC = () => {
                     <Descriptions.Item label={isEn ? 'Layer' : '分层'}>{s.layer || (isEn ? 'Default' : '默认')}</Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Age' : '存活时间'}>{formatAge(s.creationTimestamp)}</Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Images' : '容器镜像'} span={2}>
-                      <Space wrap>{(s.images || []).map((img) => <Tag key={img} className="mono-text">{img}</Tag>)}</Space>
+                      <Space wrap size={[4, 4]}>
+                        {(s.images || []).map((img) => (
+                          <Tooltip key={img} title={img}>
+                            <Tag className="mono-text k8s-ellipsis-tag">{img}</Tag>
+                          </Tooltip>
+                        ))}
+                      </Space>
                     </Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Labels' : '标签 (Labels)'} span={2}>
                       <Space wrap size={[4, 4]}>
                         {Object.entries(s.labels || {}).map(([k, v]) => (
-                          <Tag key={k} className="mono-text">{`${k}=${v}`}</Tag>
+                          <Tooltip key={k} title={`${k}=${v}`}>
+                            <Tag className="mono-text k8s-ellipsis-tag">{`${k}=${v}`}</Tag>
+                          </Tooltip>
                         ))}
                         {Object.keys(s.labels || {}).length === 0 && '-'}
                       </Space>
@@ -433,7 +441,7 @@ export const WorkloadDetailPage: React.FC = () => {
                       <Space wrap size={[4, 4]}>
                         {Object.entries(s.annotations || {}).map(([k, v]) => (
                           <Tooltip key={k} title={`${k}: ${v}`}>
-                            <Tag className="mono-text" style={{ maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis' }}>{`${k}=${v}`}</Tag>
+                            <Tag className="mono-text k8s-ellipsis-tag" style={{ maxWidth: 360 }}>{`${k}=${v}`}</Tag>
                           </Tooltip>
                         ))}
                         {Object.keys(s.annotations || {}).length === 0 && '-'}
@@ -676,7 +684,9 @@ export const WorkloadDetailPage: React.FC = () => {
                               <div>
                                 <div className="k8s-meta-label">{isEn ? 'HostingNode' : '所在节点'}</div>
                                 {selectedPod.nodeName ? (
-                                  <a className="mono-text" onClick={() => openNodeDetail(selectedPod.nodeName)}>{selectedPod.nodeName}</a>
+                                  <Tooltip title={selectedPod.nodeName}>
+                                    <a className="mono-text" onClick={() => openNodeDetail(selectedPod.nodeName)}>{selectedPod.nodeName}</a>
+                                  </Tooltip>
                                 ) : '-'}
                               </div>
                               <div>

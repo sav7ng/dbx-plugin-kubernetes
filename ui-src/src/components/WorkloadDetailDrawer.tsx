@@ -12,6 +12,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -158,7 +159,13 @@ export const WorkloadDetailDrawer: React.FC = () => {
                     <Descriptions.Item label={isEn ? 'Namespace' : '命名空间'}><span className="mono-text">{s.namespace}</span></Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Age' : '存活时间'}>{formatAge(s.creationTimestamp)}</Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Images' : '容器镜像'} span={2}>
-                      <Space wrap>{(s.images || []).map((img) => <Tag key={img} className="mono-text">{shortImage(img)}</Tag>)}</Space>
+                      <Space wrap size={[4, 4]}>
+                        {(s.images || []).map((img) => (
+                          <Tooltip key={img} title={img}>
+                            <Tag className="mono-text k8s-ellipsis-tag">{shortImage(img)}</Tag>
+                          </Tooltip>
+                        ))}
+                      </Space>
                     </Descriptions.Item>
                     {s.schedule && (
                       <Descriptions.Item label={isEn ? 'Schedule' : '调度表达式'} span={2}>
