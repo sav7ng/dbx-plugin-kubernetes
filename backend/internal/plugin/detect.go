@@ -37,8 +37,6 @@ func parseKubeconfigAction(lc lifecycleParams) (map[string]any, *k8s.APIError) {
 
 	ep := k8s.EndpointConfig{
 		ServerURL:        parsed.Server,
-		TunnelHost:       lc.Runtime.Host,
-		TunnelPort:       lc.Runtime.Port,
 		AuthMode:         "kubeconfig",
 		ContextName:      parsed.ActiveContext,
 		DefaultNamespace: firstNonEmpty(strVal(cfg["default_namespace"], ""), parsed.Namespace),
@@ -52,6 +50,7 @@ func parseKubeconfigAction(lc lifecycleParams) (map[string]any, *k8s.APIError) {
 		Timeout:          k8s.ClampTimeout(intVal(cfg["connect_timeout_secs"])),
 		RawKubeconfig:    raw,
 	}
+	applyRuntimeTransport(&ep, lc, "kubeconfig")
 
 	msg := fmt.Sprintf(
 		"解析成功：context=%s，server=%s，auth=%s（共 %d 个 context）",

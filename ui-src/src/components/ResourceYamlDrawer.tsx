@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
   Drawer,
   Flex,
-  Input,
   Modal,
   Space,
   Switch,
@@ -17,6 +16,7 @@ import { copyText, invokeRPC } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { ResourceManifestResult } from '../types/k8s';
 import { computeLineDiff, parseYamlObject, type DiffLine } from '../utils/yaml';
+import { analyzeYamlLines, splitIndentSegments } from '../utils/yamlHighlight';
 import { YamlCodeEditor } from './YamlCodeEditor';
 
 export const ResourceYamlDrawer: React.FC = () => {
@@ -33,12 +33,14 @@ export const ResourceYamlDrawer: React.FC = () => {
   const [error, setError] = useState('');
   const [diffOpen, setDiffOpen] = useState(false);
   const [diffData, setDiffData] = useState<{ added: number; removed: number; lines: DiffLine[]; parsed: Record<string, unknown> } | null>(null);
+  const seqRef = useRef(0);
 
   const isSecret = yamlTarget?.kind?.toLowerCase() === 'secret';
   const isCustomResource = Boolean(yamlTarget?.group && yamlTarget?.version && yamlTarget?.plural);
 
   const fetchYaml = useCallback(async () => {
     if (!yamlTarget || !connectionId) return;
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
     try {
@@ -60,13 +62,17 @@ export const ResourceYamlDrawer: React.FC = () => {
             includeManagedFields: includeManaged,
             maskSecrets: true,
           });
+      if (seq !== seqRef.current) return;
       setOriginalYaml(res.yaml || '');
       setDraftYaml(res.yaml || '');
       setMasked(Boolean(res.masked));
     } catch (err) {
+      if (seq !== seqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) {
+        setLoading(false);
+      }
     }
   }, [yamlTarget, connectionId, includeManaged, isCustomResource]);
 
@@ -78,6 +84,8 @@ export const ResourceYamlDrawer: React.FC = () => {
       return;
     }
     setEditing(Boolean(yamlTarget.editable && !isSecret && !isCustomResource));
+    setOriginalYaml('');
+    setDraftYaml('');
     void fetchYaml();
   }, [yamlTarget, isSecret, isCustomResource, fetchYaml]);
 
@@ -119,7 +127,7 @@ export const ResourceYamlDrawer: React.FC = () => {
   return (
     <>
       <Drawer
-        width={820}
+        width="min(1080px, 90vw)"
         open={Boolean(yamlTarget)}
         onClose={closeYaml}
         title={
@@ -135,12 +143,13 @@ export const ResourceYamlDrawer: React.FC = () => {
         extra={
           <Space size={8}>
             <Space size={4}>
-              <Switch size="small" checked={includeManaged} onChange={setIncludeManaged} disabled={editing} />
+              <Switch size="small" checked={includeManaged} onChange={setIncludeManaged} disabled={editing || loading} />
               <Typography.Text style={{ fontSize: 12 }}>managedFields</Typography.Text>
             </Space>
             <Button
               size="small"
               icon={<CopyOutlined />}
+              disabled={loading || !draftYaml}
               onClick={() => void copyText(draftYaml).then((ok) => ok && message.success(isEn ? 'Copied' : '已复制'))}
             >
               {isEn ? 'Copy' : '复制'}
@@ -151,17 +160,17 @@ export const ResourceYamlDrawer: React.FC = () => {
                   <Button size="small" onClick={() => { setDraftYaml(originalYaml); setEditing(false); setError(''); }}>
                     {isEn ? 'Cancel' : '取消'}
                   </Button>
-                  <Button size="small" type="primary" icon={<CheckOutlined />} onClick={handleReviewDiff}>
+                  <Button size="small" type="primary" icon={<CheckOutlined />} disabled={loading} onClick={handleReviewDiff}>
                     {isEn ? 'Preview Diff & Apply' : '预览 Diff 并应用'}
                   </Button>
                 </>
               ) : (
-                <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(true)}>
+                <Button size="small" icon={<EditOutlined />} disabled={loading} onClick={() => setEditing(true)}>
                   {isEn ? 'Edit' : '编辑'}
                 </Button>
               )
             )}
-            <Button size="small" icon={<ReloadOutlined spin={loading} />} onClick={() => void fetchYaml()} disabled={editing} />
+            <Button size="small" icon={<ReloadOutlined spin={loading} />} onClick={() => void fetchYaml()} disabled={editing || loading} />
           </Space>
         }
       >
@@ -179,6 +188,8 @@ export const ResourceYamlDrawer: React.FC = () => {
             readOnly={!editing}
             onChange={setDraftYaml}
             height="calc(100vh - 150px)"
+            locale={locale}
+            loading={loading}
           />
         </Flex>
       </Drawer>
@@ -204,28 +215,57 @@ export const ResourceYamlDrawer: React.FC = () => {
         }
       >
         <div className="k8s-terminal" style={{ maxHeight: 420 }}>
-          {diffData?.lines.map((line, idx) => (
-            <div
-              key={idx}
-              style={{
-                background:
-                  line.type === 'add'
-                    ? 'rgba(16, 185, 129, 0.16)'
-                    : line.type === 'del'
-                      ? 'rgba(239, 68, 68, 0.18)'
-                      : 'transparent',
-                color:
-                  line.type === 'add'
-                    ? '#6ee7b7'
-                    : line.type === 'del'
-                      ? '#fca5a5'
-                      : 'inherit',
-                padding: '0 4px',
-              }}
-            >
-              {`${line.type === 'add' ? '+ ' : line.type === 'del' ? '- ' : '  '}${line.text}`}
-            </div>
-          ))}
+          {diffData?.lines.map((line, idx) => {
+            const leadMatch = line.text.match(/^[ \t]*/);
+            const leading = leadMatch ? leadMatch[0] : '';
+            const segments = splitIndentSegments(leading, 2);
+            const analyzed = analyzeYamlLines(line.text, 2)[0];
+            return (
+              <div
+                key={idx}
+                className="k8s-diff-line"
+                style={{
+                  background:
+                    line.type === 'add'
+                      ? 'rgba(16, 185, 129, 0.16)'
+                      : line.type === 'del'
+                        ? 'rgba(239, 68, 68, 0.18)'
+                        : 'transparent',
+                  padding: '0 6px',
+                }}
+              >
+                <span
+                  className="k8s-diff-prefix"
+                  style={{
+                    color:
+                      line.type === 'add'
+                        ? '#34d399'
+                        : line.type === 'del'
+                          ? '#f87171'
+                          : '#71717a',
+                  }}
+                >
+                  {line.type === 'add' ? '+ ' : line.type === 'del' ? '- ' : '  '}
+                </span>
+                {segments.map((seg, sIdx) => (
+                  <span key={sIdx} className={`k8s-yaml-indent k8s-yaml-indent--d${sIdx % 6}`}>
+                    {seg}
+                  </span>
+                ))}
+                {analyzed
+                  ? analyzed.tokens.map((tok, tIdx) =>
+                      tok.type === 'plain' ? (
+                        <React.Fragment key={tIdx}>{tok.text}</React.Fragment>
+                      ) : (
+                        <span key={tIdx} className={`k8s-yt-${tok.type}`}>
+                          {tok.text}
+                        </span>
+                      ),
+                    )
+                  : line.text.slice(leading.length)}
+              </div>
+            );
+          })}
         </div>
       </Modal>
     </>

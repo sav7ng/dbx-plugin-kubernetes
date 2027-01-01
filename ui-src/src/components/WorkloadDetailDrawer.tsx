@@ -20,7 +20,10 @@ import { invokeRPC } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { EventItem, PodSummary, ReplicaSetRevision, WorkloadLogsResult, WorkloadSummary } from '../types/k8s';
 import { formatAge, shortImage } from '../utils/format';
+import { describeEventReason } from '../utils/k8sTerms';
+import { compareAge, compareNumber, compareRatio, compareStringList, compareText } from '../utils/tableSort';
 import { StatusTag } from './StatusTag';
+import { TermText } from './TermTag';
 
 interface WorkloadDetailPayload {
   summary: WorkloadSummary;
@@ -110,10 +113,11 @@ export const WorkloadDetailDrawer: React.FC = () => {
   };
 
   const s = data?.summary;
+  const currentRevision = data?.revisions?.[0]?.revision;
 
   return (
     <Drawer
-      width={860}
+      width="min(1080px, 90vw)"
       open={Boolean(workloadTarget)}
       onClose={closeWorkloadDetail}
       title={
@@ -140,6 +144,7 @@ export const WorkloadDetailDrawer: React.FC = () => {
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>
       ) : s ? (
+        <Spin spinning={loading}>
         <Tabs
           items={[
             {
@@ -163,25 +168,42 @@ export const WorkloadDetailDrawer: React.FC = () => {
                   </Descriptions>
 
                   <Typography.Text strong>{isEn ? 'Pods' : '关联 Pods'}</Typography.Text>
-                  <Table
+                  <Table<PodSummary>
                     size="small"
                     rowKey="name"
                     pagination={false}
                     dataSource={data?.pods || []}
-                    scroll={{ x: 640 }}
+                    scroll={{ x: 700 }}
                     columns={[
                       {
                         title: 'Pod',
                         dataIndex: 'name',
                         width: 240,
                         ellipsis: true,
+                        sorter: (a, b) => compareText(a.name, b.name),
                         render: (v: string) => (
                           <a className="mono-text" onClick={() => openPodDetail({ namespace: s.namespace, name: v })}>{v}</a>
                         ),
                       },
-                      { title: isEn ? 'Status' : '状态', dataIndex: 'status', width: 120, render: (v: string) => <StatusTag status={v} /> },
-                      { title: isEn ? 'Ready' : '就绪', width: 80, render: (_, r) => `${r.readyContainers}/${r.totalContainers}` },
-                      { title: isEn ? 'Restarts' : '重启', dataIndex: 'restartCount', width: 70 },
+                      {
+                        title: isEn ? 'Status' : '状态',
+                        dataIndex: 'status',
+                        width: 120,
+                        sorter: (a, b) => compareText(a.status, b.status),
+                        render: (v: string) => <StatusTag status={v} />,
+                      },
+                      {
+                        title: isEn ? 'Ready' : '就绪',
+                        width: 90,
+                        sorter: (a, b) => compareRatio(a.readyContainers, a.totalContainers, b.readyContainers, b.totalContainers),
+                        render: (_, r) => `${r.readyContainers}/${r.totalContainers}`,
+                      },
+                      {
+                        title: isEn ? 'Restarts' : '重启',
+                        dataIndex: 'restartCount',
+                        width: 90,
+                        sorter: (a, b) => compareNumber(a.restartCount, b.restartCount),
+                      },
                       {
                         title: isEn ? 'Actions' : '操作',
                         width: 170,
@@ -209,32 +231,46 @@ export const WorkloadDetailDrawer: React.FC = () => {
                     key: 'revisions',
                     label: isEn ? 'Revisions' : '版本历史',
                     children: (
-                      <Table
+                      <Table<ReplicaSetRevision>
                         size="small"
                         rowKey="name"
                         pagination={false}
                         dataSource={data?.revisions || []}
-                        scroll={{ x: 640 }}
+                        scroll={{ x: 660 }}
                         columns={[
-                          { title: 'Rev', dataIndex: 'revision', width: 70, render: (v: number) => `#${v}` },
-                          { title: 'ReplicaSet', dataIndex: 'name', width: 220, ellipsis: true, render: (v: string) => <span className="mono-text">{v}</span> },
+                          {
+                            title: 'Rev',
+                            dataIndex: 'revision',
+                            width: 80,
+                            sorter: (a, b) => compareNumber(a.revision, b.revision),
+                            render: (v: number) => `#${v}`,
+                          },
+                          {
+                            title: 'ReplicaSet',
+                            dataIndex: 'name',
+                            width: 220,
+                            ellipsis: true,
+                            sorter: (a, b) => compareText(a.name, b.name),
+                            render: (v: string) => <span className="mono-text">{v}</span>,
+                          },
                           {
                             title: isEn ? 'Images' : '镜像',
                             dataIndex: 'images',
                             width: 220,
                             ellipsis: true,
+                            sorter: (a, b) => compareStringList(a.images, b.images),
                             render: (imgs: string[]) => (imgs || []).map(shortImage).join(', '),
                           },
                           {
                             title: isEn ? 'Action' : '操作',
                             width: 110,
-                            render: (_, r, idx) =>
-                              idx === 0 ? (
+                            render: (_, r) =>
+                              r.revision === currentRevision ? (
                                 <Tag color="blue">{isEn ? 'Current' : '当前'}</Tag>
                               ) : (
                                 <Popconfirm
                                   title={isEn ? `Rollback to revision #${r.revision}?` : `确认回滚至版本 #${r.revision}？`}
-                                  onConfirm={() => void handleRollback(r.revision)}
+                                  onConfirm={() => handleRollback(r.revision)}
                                 >
                                   <Button size="small" icon={<RollbackOutlined />}>
                                     {isEn ? 'Rollback' : '回滚'}
@@ -263,9 +299,11 @@ export const WorkloadDetailDrawer: React.FC = () => {
                       {isEn ? 'Load Logs' : '拉取聚合日志'}
                     </Button>
                   </Flex>
-                  <div className="k8s-terminal k8s-terminal--wrap" style={{ maxHeight: 420 }}>
-                    {aggLogs?.content || (isEn ? '(click Load Logs)' : '（点击「拉取聚合日志」加载）')}
-                  </div>
+                  <Spin spinning={aggLoading} tip={isEn ? 'Loading logs...' : '正在拉取聚合日志...'}>
+                    <div className="k8s-terminal k8s-terminal--wrap" style={{ maxHeight: 420 }}>
+                      {aggLogs?.content || (isEn ? '(click Load Logs)' : '（点击「拉取聚合日志」加载）')}
+                    </div>
+                  </Spin>
                 </Flex>
               ),
             },
@@ -276,23 +314,47 @@ export const WorkloadDetailDrawer: React.FC = () => {
                 (data?.events || []).length === 0 ? (
                   <Empty description={isEn ? 'No recent events' : '暂无近期事件'} />
                 ) : (
-                  <Table
+                  <Table<EventItem>
                     size="small"
                     rowKey="name"
                     pagination={false}
                     dataSource={data?.events || []}
-                    scroll={{ x: 640 }}
+                    scroll={{ x: 660 }}
                     columns={[
-                      { title: isEn ? 'Type' : '类型', dataIndex: 'type', width: 90, render: (v: string) => <StatusTag status={v} /> },
-                      { title: isEn ? 'Reason' : '原因', dataIndex: 'reason', width: 140 },
-                      { title: isEn ? 'Message' : '详情', dataIndex: 'message', ellipsis: true },
-                      { title: isEn ? 'Age' : '时间', dataIndex: 'lastTimestamp', width: 80, render: formatAge },
+                      {
+                        title: isEn ? 'Type' : '类型',
+                        dataIndex: 'type',
+                        width: 90,
+                        sorter: (a, b) => compareText(a.type, b.type),
+                        render: (v: string) => <StatusTag status={v} />,
+                      },
+                      {
+                        title: isEn ? 'Reason' : '原因',
+                        dataIndex: 'reason',
+                        width: 155,
+                        sorter: (a, b) => compareText(a.reason, b.reason),
+                        render: (v: string) => <TermText term={describeEventReason(v)} isEn={isEn} />,
+                      },
+                      {
+                        title: isEn ? 'Message' : '详情',
+                        dataIndex: 'message',
+                        ellipsis: true,
+                        sorter: (a, b) => compareText(a.message, b.message),
+                      },
+                      {
+                        title: isEn ? 'Age' : '时间',
+                        dataIndex: 'lastTimestamp',
+                        width: 90,
+                        sorter: (a, b) => compareAge(a.lastTimestamp, b.lastTimestamp),
+                        render: formatAge,
+                      },
                     ]}
                   />
                 ),
             },
           ]}
         />
+        </Spin>
       ) : null}
     </Drawer>
   );

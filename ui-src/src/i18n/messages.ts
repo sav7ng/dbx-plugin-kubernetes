@@ -11,6 +11,8 @@ export interface Messages {
   groupExtensions: string;
   groupSystem: string;
   navDashboard: string;
+  navClusterList: string;
+  switchClusterNamespace: string;
   navCluster: string;
   navWorkloads: string;
   navPods: string;
@@ -50,6 +52,8 @@ const ZH: Messages = {
   groupExtensions: '扩展资源',
   groupSystem: '系统',
   navDashboard: '集群概览',
+  navClusterList: '集群列表',
+  switchClusterNamespace: '切换集群 / 命名空间',
   navCluster: '集群资源',
   navWorkloads: '工作负载',
   navPods: '容器组 Pods',
@@ -89,6 +93,8 @@ const EN: Messages = {
   groupExtensions: 'Extensions',
   groupSystem: 'System',
   navDashboard: 'Cluster Overview',
+  navClusterList: 'Cluster List',
+  switchClusterNamespace: 'Switch Cluster / Namespace',
   navCluster: 'Cluster Resources',
   navWorkloads: 'Workloads',
   navPods: 'Pods',

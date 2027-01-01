@@ -16,15 +16,26 @@ import {
   Tooltip,
   message,
 } from 'antd';
-import { PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
+import { LoadingOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
 import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
+import { TermTag, TermText } from '../components/TermTag';
 import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import type { EventItem, NamespaceSummary, NodeDrainResult, NodeSummary, RBACItem, ResourceQuotaSummary } from '../types/k8s';
 import { formatAge, formatBytes, formatCPU } from '../utils/format';
+import { describeEventReason, describeNodeRole } from '../utils/k8sTerms';
+import {
+  compareAge,
+  compareIP,
+  compareNodeResource,
+  compareNumber,
+  compareRatio,
+  compareStringList,
+  compareText,
+} from '../utils/tableSort';
 
 export const ClusterPage: React.FC = () => {
   const {
@@ -53,6 +64,8 @@ export const ClusterPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createNsOpen, setCreateNsOpen] = useState(false);
+  const [creatingNs, setCreatingNs] = useState(false);
+  const [cordoningNode, setCordoningNode] = useState('');
   const [nsForm] = Form.useForm();
 
   const load = useCallback(async () => {
@@ -117,17 +130,21 @@ export const ClusterPage: React.FC = () => {
   }, [load, refreshTick]);
 
   const handleCordon = async (name: string, unschedulable: boolean) => {
+    setCordoningNode(name);
     try {
       await invokeRPC('k8s/nodes/cordon', { connectionId, name, unschedulable });
       message.success(unschedulable ? (isEn ? `Cordoned ${name}` : `已隔离节点 ${name}`) : (isEn ? `Uncordoned ${name}` : `已恢复调度 ${name}`));
       void load();
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCordoningNode('');
     }
   };
 
   const handleCreateNamespace = async () => {
     const vals = await nsForm.validateFields();
+    setCreatingNs(true);
     try {
       await invokeRPC('k8s/namespaces/create', { connectionId, name: vals.name });
       message.success(isEn ? `Created namespace ${vals.name}` : `已创建命名空间 ${vals.name}`);
@@ -137,6 +154,8 @@ export const ClusterPage: React.FC = () => {
       void load();
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingNs(false);
     }
   };
 
@@ -164,12 +183,12 @@ export const ClusterPage: React.FC = () => {
             key: 'nodes',
             label: isEn ? 'Nodes' : '节点',
             children: (
-              <Table
+              <Table<NodeSummary>
                 size="middle"
                 rowKey="name"
                 loading={loading}
                 dataSource={nodes}
-                scroll={{ x: 1020 }}
+                scroll={{ x: 1200 }}
                 pagination={{ pageSize: 20 }}
                 columns={[
                   {
@@ -177,11 +196,13 @@ export const ClusterPage: React.FC = () => {
                     dataIndex: 'name',
                     width: 210,
                     ellipsis: true,
+                    sorter: (a, b) => compareText(a.name, b.name),
                     render: (v: string) => <a className="mono-text" onClick={() => openNodeDetail(v)}>{v}</a>,
                   },
                   {
                     title: isEn ? 'Status' : '状态',
                     width: 140,
+                    sorter: (a, b) => compareText(`${a.status}${a.unschedulable ? ' Cordoned' : ''}`, `${b.status}${b.unschedulable ? ' Cordoned' : ''}`),
                     render: (_, r) => (
                       <Space size={4}>
                         <StatusTag status={r.status} />
@@ -193,20 +214,38 @@ export const ClusterPage: React.FC = () => {
                     title: isEn ? 'Roles' : '角色',
                     dataIndex: 'roles',
                     width: 140,
-                    render: (roles: string[]) => (roles || []).map((x) => <Tag key={x}>{x}</Tag>),
+                    sorter: (a, b) => compareStringList(a.roles, b.roles),
+                    render: (roles: string[]) => (roles || []).map((x) => <TermTag key={x} term={describeNodeRole(x)} isEn={isEn} />),
                   },
-                  { title: 'Kubelet', dataIndex: 'kubeletVersion', width: 110 },
-                  { title: 'Internal IP', dataIndex: 'internalIp', width: 130, render: (v: string) => <span className="mono-text">{v || '-'}</span> },
                   {
-                    title: 'CPU / Mem',
+                    title: 'Kubelet',
+                    dataIndex: 'kubeletVersion',
+                    width: 110,
+                    sorter: (a, b) => compareText(a.kubeletVersion, b.kubeletVersion),
+                  },
+                  {
+                    title: isEn ? 'Internal IP' : '内网 IP',
+                    dataIndex: 'internalIp',
+                    width: 130,
+                    sorter: (a, b) => compareIP(a.internalIp, b.internalIp),
+                    render: (v: string) => <span className="mono-text">{v || '-'}</span>,
+                  },
+                  {
+                    title: isEn ? 'CPU / Mem' : 'CPU / 内存',
                     width: 150,
+                    sorter: (a, b) => compareNodeResource(a, b),
                     render: (_, r) => (
                       <span className="tabular-nums">
-                        {r.metricsAvailable ? `${formatCPU(r.cpuUsageMilli)} / ${formatBytes(r.memUsageBytes)}` : `${r.cpuCapacity} / ${r.memCapacity}`}
+                        {r.metricsAvailable ? `${formatCPU(r.cpuUsageMilli)} / ${formatBytes(r.memUsageBytes)}` : `${r.cpuCapacity} / ${r.memAllocBytes > 0 ? formatBytes(r.memAllocBytes) : r.memCapacity}`}
                       </span>
                     ),
                   },
-                  { title: 'Pods', width: 80, render: (_, r) => <span className="tabular-nums">{`${r.podCount}/${r.podAllocatable || '-'}`}</span> },
+                  {
+                    title: 'Pods',
+                    width: 95,
+                    sorter: (a, b) => compareRatio(a.podCount, a.podAllocatable || 0, b.podCount, b.podAllocatable || 0),
+                    render: (_, r) => <span className="tabular-nums">{`${r.podCount}/${r.podAllocatable || '-'}`}</span>,
+                  },
                   {
                     title: isEn ? 'Actions' : '操作',
                     width: 225,
@@ -214,10 +253,15 @@ export const ClusterPage: React.FC = () => {
                       <Space size={5}>
                         <Popconfirm
                           title={r.unschedulable ? (isEn ? 'Uncordon node?' : '确认恢复节点调度？') : (isEn ? 'Cordon node (disable scheduling)?' : '确认隔离节点（停止调度新 Pod）？')}
-                          onConfirm={() => void handleCordon(r.name, !r.unschedulable)}
+                          onConfirm={() => handleCordon(r.name, !r.unschedulable)}
                         >
-                          <button type="button" className={`k8s-action-btn ${r.unschedulable ? 'k8s-action-btn--primary' : ''}`}>
-                            {r.unschedulable ? (isEn ? 'Uncordon' : '恢复') : (isEn ? 'Cordon' : '隔离')}
+                          <button
+                            type="button"
+                            disabled={cordoningNode === r.name}
+                            className={`k8s-action-btn ${r.unschedulable ? 'k8s-action-btn--primary' : ''}`}
+                          >
+                            {cordoningNode === r.name && <LoadingOutlined />}
+                            <span>{r.unschedulable ? (isEn ? 'Uncordon' : '恢复') : (isEn ? 'Cordon' : '隔离')}</span>
                           </button>
                         </Popconfirm>
                         <button type="button" className="k8s-action-btn k8s-action-btn--danger" onClick={() => confirmDrain(r.name)}>
@@ -237,7 +281,7 @@ export const ClusterPage: React.FC = () => {
             key: 'namespaces',
             label: isEn ? 'Namespaces' : '命名空间',
             children: (
-              <Table
+              <Table<NamespaceSummary>
                 size="middle"
                 rowKey="name"
                 loading={loading}
@@ -249,10 +293,23 @@ export const ClusterPage: React.FC = () => {
                     title: isEn ? 'Name' : '名称',
                     dataIndex: 'name',
                     width: 240,
+                    sorter: (a, b) => compareText(a.name, b.name),
                     render: (v: string) => <a className="mono-text" onClick={() => setNamespace(v)}>{v}</a>,
                   },
-                  { title: isEn ? 'Status' : '状态', dataIndex: 'status', width: 120, render: (v: string) => <StatusTag status={v} /> },
-                  { title: isEn ? 'Age' : '存活时间', dataIndex: 'creationTimestamp', width: 110, render: formatAge },
+                  {
+                    title: isEn ? 'Status' : '状态',
+                    dataIndex: 'status',
+                    width: 120,
+                    sorter: (a, b) => compareText(a.status, b.status),
+                    render: (v: string) => <StatusTag status={v} />,
+                  },
+                  {
+                    title: isEn ? 'Age' : '存活时间',
+                    dataIndex: 'creationTimestamp',
+                    width: 110,
+                    sorter: (a, b) => compareAge(a.creationTimestamp, b.creationTimestamp),
+                    render: formatAge,
+                  },
                   {
                     title: isEn ? 'Actions' : '操作',
                     width: 170,
@@ -295,31 +352,68 @@ export const ClusterPage: React.FC = () => {
                     onChange={(v) => setEventFilter(v as 'all' | 'Warning' | 'Normal')}
                     options={[
                       { value: 'all', label: isEn ? 'All' : '全部' },
-                      { value: 'Warning', label: 'Warning' },
-                      { value: 'Normal', label: 'Normal' },
+                      { value: 'Warning', label: isEn ? 'Warning' : '告警 (Warning)' },
+                      { value: 'Normal', label: isEn ? 'Normal' : '常规 (Normal)' },
                     ]}
                   />
                 </div>
-                <Table
+                <Table<EventItem>
                   size="small"
                   rowKey={(r) => `${r.namespace}/${r.name}`}
                   loading={loading}
                   dataSource={events}
-                  scroll={{ x: 920 }}
+                  scroll={{ x: 1050 }}
                   pagination={{ pageSize: 20 }}
                   columns={[
-                    { title: isEn ? 'Type' : '类型', dataIndex: 'type', width: 90, render: (v: string) => <StatusTag status={v} /> },
-                    { title: 'Namespace', dataIndex: 'namespace', width: 120, ellipsis: true },
-                    { title: isEn ? 'Reason' : '原因', dataIndex: 'reason', width: 140 },
+                    {
+                      title: isEn ? 'Type' : '类型',
+                      dataIndex: 'type',
+                      width: 90,
+                      sorter: (a, b) => compareText(a.type, b.type),
+                      render: (v: string) => <StatusTag status={v} />,
+                    },
+                    {
+                      title: isEn ? 'Namespace' : '命名空间',
+                      dataIndex: 'namespace',
+                      width: 125,
+                      ellipsis: true,
+                      sorter: (a, b) => compareText(a.namespace, b.namespace),
+                    },
+                    {
+                      title: isEn ? 'Reason' : '原因',
+                      dataIndex: 'reason',
+                      width: 170,
+                      ellipsis: true,
+                      sorter: (a, b) => compareText(a.reason, b.reason),
+                      render: (v: string) => <TermText term={describeEventReason(v)} isEn={isEn} />,
+                    },
                     {
                       title: isEn ? 'Object' : '关联对象',
                       width: 210,
                       ellipsis: true,
+                      sorter: (a, b) => compareText(`${a.objectKind}/${a.objectName}`, `${b.objectKind}/${b.objectName}`),
                       render: (_, r) => <span className="mono-text">{`${r.objectKind}/${r.objectName}`}</span>,
                     },
-                    { title: isEn ? 'Message' : '详情', dataIndex: 'message', width: 280, ellipsis: true },
-                    { title: isEn ? 'Count' : '次数', dataIndex: 'count', width: 65 },
-                    { title: isEn ? 'Age' : '时间', dataIndex: 'lastTimestamp', width: 75, render: formatAge },
+                    {
+                      title: isEn ? 'Message' : '详情',
+                      dataIndex: 'message',
+                      width: 280,
+                      ellipsis: true,
+                      sorter: (a, b) => compareText(a.message, b.message),
+                    },
+                    {
+                      title: isEn ? 'Count' : '次数',
+                      dataIndex: 'count',
+                      width: 85,
+                      sorter: (a, b) => compareNumber(a.count, b.count),
+                    },
+                    {
+                      title: isEn ? 'Age' : '时间',
+                      dataIndex: 'lastTimestamp',
+                      width: 90,
+                      sorter: (a, b) => compareAge(a.lastTimestamp, b.lastTimestamp),
+                      render: formatAge,
+                    },
                   ]}
                 />
               </Flex>
@@ -327,7 +421,7 @@ export const ClusterPage: React.FC = () => {
           },
           {
             key: 'quotas',
-            label: 'Quotas',
+            label: isEn ? 'Quotas' : '资源配额',
             children: (
               <Table<ResourceQuotaSummary>
                 size="middle"
@@ -336,10 +430,22 @@ export const ClusterPage: React.FC = () => {
                 dataSource={quotas}
                 scroll={{ x: 760 }}
                 columns={[
-                  { title: isEn ? 'Name' : '名称', dataIndex: 'name', width: 200, render: (v: string) => <span className="mono-text">{v}</span> },
-                  { title: 'Namespace', dataIndex: 'namespace', width: 130 },
                   {
-                    title: 'Used / Hard',
+                    title: isEn ? 'Name' : '名称',
+                    dataIndex: 'name',
+                    width: 200,
+                    sorter: (a, b) => compareText(a.name, b.name),
+                    render: (v: string) => <span className="mono-text">{v}</span>,
+                  },
+                  {
+                    title: isEn ? 'Namespace' : '命名空间',
+                    dataIndex: 'namespace',
+                    width: 130,
+                    sorter: (a, b) => compareText(a.namespace, b.namespace),
+                  },
+                  {
+                    title: isEn ? 'Used / Hard' : '已用 / 上限',
+                    sorter: (a, b) => compareNumber(Object.keys(a.hard || {}).length, Object.keys(b.hard || {}).length),
                     render: (_, r) => (
                       <Space wrap size={[4, 4]}>
                         {Object.entries(r.hard || {}).map(([k, h]) => (
@@ -359,7 +465,7 @@ export const ClusterPage: React.FC = () => {
           },
           {
             key: 'rbac',
-            label: 'RBAC',
+            label: isEn ? 'RBAC' : '权限控制 (RBAC)',
             children: (
               <Flex vertical gap={10}>
                 <div className="k8s-filter-toolbar">
@@ -367,13 +473,13 @@ export const ClusterPage: React.FC = () => {
                     size="small"
                     value={rbacKind}
                     onChange={setRbacKind}
-                    style={{ width: 200 }}
+                    style={{ width: 240 }}
                     options={[
-                      { value: 'ServiceAccount', label: 'ServiceAccounts' },
-                      { value: 'Role', label: 'Roles' },
-                      { value: 'RoleBinding', label: 'RoleBindings' },
-                      { value: 'ClusterRole', label: 'ClusterRoles' },
-                      { value: 'ClusterRoleBinding', label: 'ClusterRoleBindings' },
+                      { value: 'ServiceAccount', label: isEn ? 'ServiceAccounts' : '服务账号 (ServiceAccount)' },
+                      { value: 'Role', label: isEn ? 'Roles' : '命名空间角色 (Role)' },
+                      { value: 'RoleBinding', label: isEn ? 'RoleBindings' : '角色绑定 (RoleBinding)' },
+                      { value: 'ClusterRole', label: isEn ? 'ClusterRoles' : '集群角色 (ClusterRole)' },
+                      { value: 'ClusterRoleBinding', label: isEn ? 'ClusterRoleBindings' : '集群角色绑定 (ClusterRoleBinding)' },
                     ]}
                   />
                 </div>
@@ -385,10 +491,34 @@ export const ClusterPage: React.FC = () => {
                   scroll={{ x: 760 }}
                   pagination={{ pageSize: 20 }}
                   columns={[
-                    { title: isEn ? 'Name' : '名称', dataIndex: 'name', width: 240, ellipsis: true, render: (v: string) => <span className="mono-text">{v}</span> },
-                    { title: 'Namespace', dataIndex: 'namespace', width: 130, render: (v?: string) => v || '-' },
-                    { title: 'RoleRef / Count', width: 220, render: (_, r) => r.roleRef ? <Tag className="mono-text">{r.roleRef}</Tag> : (r.ruleCount ? `${r.ruleCount} rules` : '-') },
-                    { title: isEn ? 'Age' : '存活', dataIndex: 'creationTimestamp', width: 80, render: formatAge },
+                    {
+                      title: isEn ? 'Name' : '名称',
+                      dataIndex: 'name',
+                      width: 240,
+                      ellipsis: true,
+                      sorter: (a, b) => compareText(a.name, b.name),
+                      render: (v: string) => <span className="mono-text">{v}</span>,
+                    },
+                    {
+                      title: isEn ? 'Namespace' : '命名空间',
+                      dataIndex: 'namespace',
+                      width: 130,
+                      sorter: (a, b) => compareText(a.namespace, b.namespace),
+                      render: (v?: string) => v || '-',
+                    },
+                    {
+                      title: isEn ? 'RoleRef / Count' : '关联角色 / 规则数',
+                      width: 220,
+                      sorter: (a, b) => compareText(a.roleRef || '', b.roleRef || '') || compareNumber(a.ruleCount, b.ruleCount),
+                      render: (_, r) => r.roleRef ? <Tag className="mono-text">{r.roleRef}</Tag> : (r.ruleCount ? (isEn ? `${r.ruleCount} rules` : `${r.ruleCount} 条规则`) : '-'),
+                    },
+                    {
+                      title: isEn ? 'Age' : '存活',
+                      dataIndex: 'creationTimestamp',
+                      width: 90,
+                      sorter: (a, b) => compareAge(a.creationTimestamp, b.creationTimestamp),
+                      render: formatAge,
+                    },
                     {
                       title: 'YAML',
                       width: 80,
@@ -406,6 +536,7 @@ export const ClusterPage: React.FC = () => {
         open={createNsOpen}
         title={isEn ? 'Create Namespace' : '新建命名空间'}
         onCancel={() => setCreateNsOpen(false)}
+        confirmLoading={creatingNs}
         onOk={() => void handleCreateNamespace()}
       >
         <Form form={nsForm} layout="vertical">

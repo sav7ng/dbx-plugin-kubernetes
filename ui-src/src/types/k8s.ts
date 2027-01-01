@@ -63,6 +63,11 @@ export interface EventItem {
   lastTimestamp: string;
 }
 
+export interface WorkloadContainerImage {
+  name: string;
+  image: string;
+}
+
 export interface WorkloadSummary {
   kind: 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'CronJob';
   name: string;
@@ -73,6 +78,7 @@ export interface WorkloadSummary {
   updated: number;
   status: string;
   images: string[];
+  containers?: WorkloadContainerImage[];
   schedule?: string;
   suspend?: boolean;
   lastScheduleTime?: string;
@@ -80,17 +86,33 @@ export interface WorkloadSummary {
   succeeded?: number;
   failed?: number;
   selector?: Record<string, string>;
+  layer?: string;
+  description?: string;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
   creationTimestamp: string;
+}
+
+export interface PodConditionSummary {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransitionTime?: string;
 }
 
 export interface ContainerSummary {
   name: string;
   image: string;
+  imagePullPolicy?: string;
   ready: boolean;
   restartCount: number;
   state: string;
   reason?: string;
   message?: string;
+  startedAt?: string;
+  cpuUsageMilli?: number;
+  memUsageBytes?: number;
   ports?: string[];
   init?: boolean;
 }
@@ -126,6 +148,9 @@ export interface PodSummary {
   podIp: string;
   hostIp: string;
   qosClass?: string;
+  ownerKind?: string;
+  ownerName?: string;
+  conditions?: PodConditionSummary[];
   cpuUsageMilli?: number;
   memUsageBytes?: number;
   metricsAvailable?: boolean;
@@ -218,6 +243,7 @@ export interface ConfigMapSummary {
   namespace: string;
   keyCount: number;
   keys: string[];
+  immutable?: boolean;
   creationTimestamp: string;
 }
 
@@ -226,6 +252,7 @@ export interface ConfigMapDetail {
   namespace: string;
   data: Record<string, string>;
   labels?: Record<string, string>;
+  immutable?: boolean;
   resourceVersion: string;
   creationTimestamp: string;
 }
@@ -236,6 +263,7 @@ export interface SecretSummary {
   type: string;
   keyCount: number;
   keys: string[];
+  immutable?: boolean;
   tlsCertExpiry?: string;
   tlsDaysRemaining?: number;
   tlsExpired?: boolean;
@@ -249,12 +277,42 @@ export interface SecretDetail {
   namespace: string;
   type: string;
   data: Record<string, string>;
+  immutable?: boolean;
   tlsCertExpiry?: string;
   tlsDaysRemaining?: number;
   tlsExpired?: boolean;
   tlsSubject?: string;
   tlsDnsNames?: string[];
   creationTimestamp: string;
+}
+
+export interface PodFileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  linkTarget?: string;
+  mode: string;
+  owner: string;
+  group: string;
+  size: number;
+  modTime: string;
+}
+
+export interface PodFileListResult {
+  path: string;
+  user?: string;
+  entries: PodFileEntry[];
+  showHidden: boolean;
+}
+
+export interface PodFileReadResult {
+  path: string;
+  size: number;
+  contentBase64: string;
+  isBinary: boolean;
+  truncated: boolean;
+  textPreview?: string;
 }
 
 export interface PVCSummary {
@@ -445,8 +503,43 @@ export interface HPASummary {
   maxReplicas: number;
   currentReplicas: number;
   desiredReplicas: number;
+  cpuTargetUtilization?: number;
+  memoryTargetUtilization?: number;
   metricsSummary?: string;
   creationTimestamp: string;
+}
+
+export interface HPAUpdateItem {
+  namespace: string;
+  name: string;
+  minReplicas?: number;
+  maxReplicas?: number;
+  cpuTargetUtilization?: number;
+  memoryTargetUtilization?: number;
+}
+
+export interface BatchWorkloadImageItem {
+  kind: string;
+  namespace: string;
+  name: string;
+  container?: string;
+  image: string;
+}
+
+export interface BatchItemResult {
+  kind?: string;
+  namespace: string;
+  name: string;
+  success: boolean;
+  message?: string;
+  detail?: unknown;
+}
+
+export interface BatchOperationResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BatchItemResult[];
 }
 
 export interface NetworkPolicySummary {

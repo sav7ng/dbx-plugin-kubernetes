@@ -143,6 +143,14 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 		return svc.RestartWorkload(ctx, strVal(params["kind"], ""), strVal(params["namespace"], ""), strVal(params["name"], ""))
 	case "k8s/workloads/updateImage":
 		return svc.UpdateWorkloadImage(ctx, strVal(params["kind"], ""), strVal(params["namespace"], ""), strVal(params["name"], ""), strVal(params["container"], ""), strVal(params["image"], ""))
+	case "k8s/workloads/batchUpdateImage":
+		var in struct {
+			Items []k8s.BatchWorkloadImageItem `json:"items"`
+		}
+		if e := decodeMap(params, &in); e != nil {
+			return nil, e
+		}
+		return svc.BatchUpdateWorkloadImages(ctx, in.Items)
 	case "k8s/workloads/rollback":
 		return svc.RollbackDeployment(ctx, strVal(params["namespace"], ""), strVal(params["name"], ""), int64Val(params["revision"]))
 	case "k8s/workloads/triggerCronJob":
@@ -157,6 +165,20 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 			return nil, e
 		}
 		return map[string]any{"items": items}, nil
+	case "k8s/hpas/update":
+		var in k8s.HPAUpdateItem
+		if e := decodeMap(params, &in); e != nil {
+			return nil, e
+		}
+		return svc.UpdateHPA(ctx, in)
+	case "k8s/hpas/batchUpdate":
+		var in struct {
+			Items []k8s.HPAUpdateItem `json:"items"`
+		}
+		if e := decodeMap(params, &in); e != nil {
+			return nil, e
+		}
+		return svc.BatchUpdateHPAs(ctx, in.Items)
 	case "k8s/networkpolicies/list":
 		items, e := svc.ListNetworkPolicies(ctx, strVal(params["namespace"], ""), strVal(params["keyword"], ""))
 		if e != nil {
@@ -191,6 +213,19 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 		return svc.GetPodLogs(ctx, strVal(params["namespace"], ""), strVal(params["name"], ""), strVal(params["container"], ""), boolVal(params["previous"]), intVal(params["tailLines"]), intVal(params["sinceSeconds"]), boolVal(params["timestamps"]))
 	case "k8s/pods/delete":
 		return svc.DeletePod(ctx, strVal(params["namespace"], ""), strVal(params["name"], ""))
+
+	// Container File Browser (Workbench-only, pure-Go exec transport)
+	case "k8s/pods/files/list":
+		return svc.ListPodFiles(ctx, strVal(params["namespace"], ""), strVal(params["pod"], ""), strVal(params["container"], ""), strVal(params["path"], "/"), boolVal(params["showHidden"]))
+	case "k8s/pods/files/read":
+		return svc.ReadPodFile(ctx, strVal(params["namespace"], ""), strVal(params["pod"], ""), strVal(params["container"], ""), strVal(params["path"], ""), intVal(params["maxBytes"]))
+	case "k8s/pods/files/write":
+		b64, _ := params["contentBase64"].(string)
+		return svc.WritePodFile(ctx, strVal(params["namespace"], ""), strVal(params["pod"], ""), strVal(params["container"], ""), strVal(params["path"], ""), b64)
+	case "k8s/pods/files/mkdir":
+		return svc.MkdirPodFile(ctx, strVal(params["namespace"], ""), strVal(params["pod"], ""), strVal(params["container"], ""), strVal(params["path"], ""))
+	case "k8s/pods/files/rename":
+		return svc.RenamePodFile(ctx, strVal(params["namespace"], ""), strVal(params["pod"], ""), strVal(params["container"], ""), strVal(params["oldPath"], ""), strVal(params["newPath"], ""))
 
 	// Interactive Pod Exec (WebSocket v4.channel.k8s.io)
 	case "k8s/exec/start":
@@ -344,12 +379,39 @@ type lifecycleParams struct {
 		ConnectionSecrets map[string]any `json:"connection_secrets"`
 	} `json:"connection"`
 	Runtime struct {
-		Host string `json:"host"`
-		Port int    `json:"port"`
+		Host  string           `json:"host"`
+		Port  int              `json:"port"`
+		Proxy *k8s.ProxyConfig `json:"proxy,omitempty"`
 	} `json:"runtime"`
 	Action struct {
 		ID string `json:"id"`
 	} `json:"action"`
+}
+
+func applyRuntimeTransport(ep *k8s.EndpointConfig, lc lifecycleParams, authMode string) {
+	if lc.Runtime.Proxy != nil && strings.TrimSpace(lc.Runtime.Proxy.Host) != "" && lc.Runtime.Proxy.Port > 0 {
+		p := *lc.Runtime.Proxy
+		p.Type = strings.TrimSpace(p.Type)
+		p.Host = strings.TrimSpace(p.Host)
+		ep.Proxy = &p
+		ep.TunnelHost = ""
+		ep.TunnelPort = 0
+		return
+	}
+	rHost := strings.TrimSpace(lc.Runtime.Host)
+	if rHost == "" || lc.Runtime.Port <= 0 {
+		return
+	}
+	// A URL-formatted runtime.host is DBX echoing a direct API server URL, not a tunnel endpoint.
+	if strings.Contains(rHost, "://") {
+		return
+	}
+	// In non-kubeconfig modes without a proxy, DBX echoes connection.host/port for direct connections.
+	if authMode != "kubeconfig" && strings.EqualFold(rHost, strings.TrimSpace(lc.Connection.Host)) && lc.Runtime.Port == lc.Connection.Port {
+		return
+	}
+	ep.TunnelHost = rHost
+	ep.TunnelPort = lc.Runtime.Port
 }
 
 func resolveEndpoint(lc lifecycleParams) (k8s.EndpointConfig, *k8s.APIError) {
@@ -381,10 +443,8 @@ func resolveEndpoint(lc lifecycleParams) (k8s.EndpointConfig, *k8s.APIError) {
 		if defaultNS == "" {
 			defaultNS = parsed.Namespace
 		}
-		return k8s.EndpointConfig{
+		ep := k8s.EndpointConfig{
 			ServerURL:        parsed.Server,
-			TunnelHost:       lc.Runtime.Host,
-			TunnelPort:       lc.Runtime.Port,
 			AuthMode:         "kubeconfig",
 			ContextName:      parsed.ActiveContext,
 			DefaultNamespace: defaultNS,
@@ -397,7 +457,9 @@ func resolveEndpoint(lc lifecycleParams) (k8s.EndpointConfig, *k8s.APIError) {
 			InsecureTLS:      parsed.InsecureTLS || skipTLS,
 			Timeout:          timeout,
 			RawKubeconfig:    raw,
-		}, nil
+		}
+		applyRuntimeTransport(&ep, lc, "kubeconfig")
+		return ep, nil
 	}
 
 	scheme := strings.ToLower(strings.TrimSpace(strVal(cfg["scheme"], "https")))
@@ -408,13 +470,12 @@ func resolveEndpoint(lc lifecycleParams) (k8s.EndpointConfig, *k8s.APIError) {
 
 	ep := k8s.EndpointConfig{
 		ServerURL:        serverURL,
-		TunnelHost:       lc.Runtime.Host,
-		TunnelPort:       lc.Runtime.Port,
 		AuthMode:         authMode,
 		DefaultNamespace: defaultNS,
 		InsecureTLS:      skipTLS,
 		Timeout:          timeout,
 	}
+	applyRuntimeTransport(&ep, lc, authMode)
 
 	if caRaw := strVal(cfg["ca_cert_pem"], ""); caRaw != "" {
 		caBytes, dErr := k8s.DecodePEMOrBase64(caRaw)
@@ -503,8 +564,13 @@ func (h *Handler) connect(params map[string]any, notify func(string, any)) (any,
 	}
 
 	h.mu.Lock()
+	prev := h.sessions[connID]
 	h.sessions[connID] = svc
 	h.mu.Unlock()
+	if prev != nil && prev != svc {
+		prev.Close()
+	}
+	h.mcpPool.Evict(connID)
 
 	if notify != nil {
 		notify("k8s/connectionChanged", map[string]any{
@@ -534,6 +600,7 @@ func (h *Handler) disconnect(params map[string]any, notify func(string, any)) (a
 	if svc != nil {
 		svc.Close()
 	}
+	h.mcpPool.Evict(connID)
 	if notify != nil {
 		notify("k8s/connectionChanged", map[string]any{
 			"connectionId": connID,

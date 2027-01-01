@@ -11,14 +11,18 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
-import { CodeOutlined, FileTextOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { CodeOutlined, FileTextOutlined, FolderOpenOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
-import type { ContainerSpecDetail, EventItem, PodSummary } from '../types/k8s';
+import type { ContainerSpecDetail, ContainerSummary, EnvVarSummary, EventItem, PodSummary } from '../types/k8s';
 import { formatAge } from '../utils/format';
+import { describeEventReason, describeQoS } from '../utils/k8sTerms';
+import { compareAge, compareNumber, compareText } from '../utils/tableSort';
 import { StatusTag } from './StatusTag';
+import { TermTag, TermText } from './TermTag';
 
 interface PodDetailPayload {
   summary: PodSummary;
@@ -27,7 +31,7 @@ interface PodDetailPayload {
 }
 
 export const PodDetailDrawer: React.FC = () => {
-  const { connectionId, podDetailTarget, closePodDetail, openPodLogs, openPodExec, openPortForward, openYaml, locale } = useWorkbench();
+  const { connectionId, podDetailTarget, closePodDetail, openPodLogs, openPodExec, openPodFileBrowser, openPortForward, openYaml, locale } = useWorkbench();
   const isEn = locale === 'en';
   const [data, setData] = useState<PodDetailPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -60,7 +64,7 @@ export const PodDetailDrawer: React.FC = () => {
 
   return (
     <Drawer
-      width={780}
+      width="min(1040px, 90vw)"
       open={Boolean(podDetailTarget)}
       onClose={closePodDetail}
       title={podDetailTarget ? <span className="mono-text">{`${podDetailTarget.namespace}/${podDetailTarget.name}`}</span> : null}
@@ -91,6 +95,7 @@ export const PodDetailDrawer: React.FC = () => {
       {loading && !data ? (
         <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>
       ) : s ? (
+        <Spin spinning={loading}>
         <Tabs
           items={[
             {
@@ -103,28 +108,70 @@ export const PodDetailDrawer: React.FC = () => {
                     <Descriptions.Item label={isEn ? 'Ready' : '就绪'}>{`${s.readyContainers}/${s.totalContainers}`}</Descriptions.Item>
                     <Descriptions.Item label="Pod IP"><span className="mono-text">{s.podIp || '-'}</span></Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Node' : '节点'}><span className="mono-text">{s.nodeName || '-'}</span></Descriptions.Item>
-                    <Descriptions.Item label="QoS">{s.qosClass || '-'}</Descriptions.Item>
+                    <Descriptions.Item label={isEn ? 'QoS Class' : '服务质量 (QoS)'}>
+                      {s.qosClass ? <TermTag term={describeQoS(s.qosClass)} isEn={isEn} /> : '-'}
+                    </Descriptions.Item>
                     <Descriptions.Item label={isEn ? 'Age' : '存活时间'}>{formatAge(s.creationTimestamp)}</Descriptions.Item>
                   </Descriptions>
 
-                  <Table
+                  <Table<ContainerSummary>
                     size="small"
                     rowKey="name"
                     pagination={false}
                     dataSource={s.containers || []}
-                    scroll={{ x: 640 }}
+                    scroll={{ x: 660 }}
                     columns={[
-                      { title: isEn ? 'Container' : '容器', dataIndex: 'name', width: 150, render: (v: string, r) => <Space size={4}><span className="mono-text">{v}</span>{r.init && <Tag>init</Tag>}</Space> },
-                      { title: isEn ? 'Image' : '镜像', dataIndex: 'image', width: 220, ellipsis: true },
-                      { title: isEn ? 'State' : '状态', width: 120, render: (_, r) => <StatusTag status={r.reason || (r.ready ? 'Ready' : r.state)} /> },
-                      { title: isEn ? 'Restarts' : '重启', dataIndex: 'restartCount', width: 70 },
                       {
-                        title: isEn ? 'Logs' : '日志',
-                        width: 80,
+                        title: isEn ? 'Container' : '容器',
+                        dataIndex: 'name',
+                        width: 150,
+                        sorter: (a, b) => compareText(a.name, b.name),
+                        render: (v: string, r) => (
+                          <Space size={4}>
+                            <span className="mono-text">{v}</span>
+                            {r.init && (
+                              <Tooltip title={isEn ? 'Init container runs before main containers' : 'Init 初始化容器，在主容器启动前按序执行'}>
+                                <Tag>{isEn ? 'Init' : '初始化'}</Tag>
+                              </Tooltip>
+                            )}
+                          </Space>
+                        ),
+                      },
+                      {
+                        title: isEn ? 'Image' : '镜像',
+                        dataIndex: 'image',
+                        width: 220,
+                        ellipsis: true,
+                        sorter: (a, b) => compareText(a.image, b.image),
+                      },
+                      {
+                        title: isEn ? 'State' : '状态',
+                        width: 120,
+                        sorter: (a, b) => compareText(a.reason || (a.ready ? 'Ready' : a.state), b.reason || (b.ready ? 'Ready' : b.state)),
+                        render: (_, r) => <StatusTag status={r.reason || (r.ready ? 'Ready' : r.state)} />,
+                      },
+                      {
+                        title: isEn ? 'Restarts' : '重启',
+                        dataIndex: 'restartCount',
+                        width: 90,
+                        sorter: (a, b) => compareNumber(a.restartCount, b.restartCount),
+                      },
+                      {
+                        title: isEn ? 'Actions' : '操作',
+                        width: 140,
                         render: (_, r) => (
-                          <Button size="small" onClick={() => openPodLogs({ namespace: s.namespace, name: s.name, container: r.name })}>
-                            {isEn ? 'View' : '查看'}
-                          </Button>
+                          <Space size={4}>
+                            <Button size="small" onClick={() => openPodLogs({ namespace: s.namespace, name: s.name, container: r.name })}>
+                              {isEn ? 'Logs' : '日志'}
+                            </Button>
+                            {s.phase === 'Running' && (
+                              <Button
+                                size="small"
+                                icon={<FolderOpenOutlined />}
+                                onClick={() => openPodFileBrowser({ namespace: s.namespace, pod: s.name, container: r.name })}
+                              />
+                            )}
+                          </Space>
                         ),
                       },
                     ]}
@@ -141,32 +188,39 @@ export const PodDetailDrawer: React.FC = () => {
                     <Flex key={cd.name} vertical gap={8} style={{ border: '1px solid var(--k8s-border-subtle)', borderRadius: 8, padding: 12 }}>
                       <Space>
                         <Typography.Text strong className="mono-text">{cd.name}</Typography.Text>
-                        {cd.init && <Tag>init</Tag>}
+                        {cd.init && <Tag>{isEn ? 'Init' : '初始化容器'}</Tag>}
                         <Tag color="default">{`CPU ${cd.cpuRequest || '-'}/${cd.cpuLimit || '-'}`}</Tag>
-                        <Tag color="default">{`Mem ${cd.memRequest || '-'}/${cd.memLimit || '-'}`}</Tag>
+                        <Tag color="default">{`${isEn ? 'Mem' : '内存'} ${cd.memRequest || '-'}/${cd.memLimit || '-'}`}</Tag>
                       </Space>
                       {(cd.probes || []).length > 0 && (
                         <Space wrap size={4}>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>Probes:</Typography.Text>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{isEn ? 'Probes:' : '健康探针:'}</Typography.Text>
                           {cd.probes!.map((p, i) => <Tag key={i} color="cyan">{p}</Tag>)}
                         </Space>
                       )}
                       {(cd.volumeMounts || []).length > 0 && (
                         <Space wrap size={4}>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>Mounts:</Typography.Text>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{isEn ? 'Mounts:' : '挂载卷:'}</Typography.Text>
                           {cd.volumeMounts!.map((vm, i) => <Tag key={i} className="mono-text">{vm}</Tag>)}
                         </Space>
                       )}
                       {(cd.env || []).length > 0 && (
-                        <Table
+                        <Table<EnvVarSummary>
                           size="small"
                           rowKey="name"
                           pagination={false}
                           dataSource={cd.env}
                           columns={[
-                            { title: 'Env', dataIndex: 'name', width: 200, render: (v: string) => <span className="mono-text">{v}</span> },
+                            {
+                              title: isEn ? 'Env' : '环境变量',
+                              dataIndex: 'name',
+                              width: 200,
+                              sorter: (a, b) => compareText(a.name, b.name),
+                              render: (v: string) => <span className="mono-text">{v}</span>,
+                            },
                             {
                               title: isEn ? 'Value / Source' : '值 / 引用源',
+                              sorter: (a, b) => compareText(a.source ?? a.value ?? '', b.source ?? b.value ?? ''),
                               render: (_, ev) =>
                                 ev.source ? (
                                   <Tag color="blue" className="mono-text">{ev.source}</Tag>
@@ -189,23 +243,47 @@ export const PodDetailDrawer: React.FC = () => {
                 (data?.events || []).length === 0 ? (
                   <Empty description={isEn ? 'No events' : '暂无事件'} image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 ) : (
-                  <Table
+                  <Table<EventItem>
                     size="small"
                     rowKey="name"
                     pagination={false}
                     dataSource={data?.events || []}
-                    scroll={{ x: 600 }}
+                    scroll={{ x: 620 }}
                     columns={[
-                      { title: isEn ? 'Type' : '类型', dataIndex: 'type', width: 90, render: (v: string) => <StatusTag status={v} /> },
-                      { title: isEn ? 'Reason' : '原因', dataIndex: 'reason', width: 130 },
-                      { title: isEn ? 'Message' : '消息', dataIndex: 'message', ellipsis: true },
-                      { title: isEn ? 'Age' : '时间', dataIndex: 'lastTimestamp', width: 80, render: formatAge },
+                      {
+                        title: isEn ? 'Type' : '类型',
+                        dataIndex: 'type',
+                        width: 90,
+                        sorter: (a, b) => compareText(a.type, b.type),
+                        render: (v: string) => <StatusTag status={v} />,
+                      },
+                      {
+                        title: isEn ? 'Reason' : '原因',
+                        dataIndex: 'reason',
+                        width: 155,
+                        sorter: (a, b) => compareText(a.reason, b.reason),
+                        render: (v: string) => <TermText term={describeEventReason(v)} isEn={isEn} />,
+                      },
+                      {
+                        title: isEn ? 'Message' : '消息',
+                        dataIndex: 'message',
+                        ellipsis: true,
+                        sorter: (a, b) => compareText(a.message, b.message),
+                      },
+                      {
+                        title: isEn ? 'Age' : '时间',
+                        dataIndex: 'lastTimestamp',
+                        width: 90,
+                        sorter: (a, b) => compareAge(a.lastTimestamp, b.lastTimestamp),
+                        render: formatAge,
+                      },
                     ]}
                   />
                 ),
             },
           ]}
         />
+        </Spin>
       ) : null}
     </Drawer>
   );

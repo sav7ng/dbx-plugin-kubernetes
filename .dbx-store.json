@@ -7,7 +7,7 @@
   "source": "https://github.com/sav7ng/dbx-plugin-kubernetes",
   "homepage": "https://github.com/sav7ng/dbx-plugin-kubernetes",
   "license": "Apache-2.0",
-  "releaseNotes": "v0.1.0: Full-featured initial release with Kubeconfig/Bearer/mTLS auth (SSH tunnel SNI preserved), zero-dependency Go Native Sidecar, Overview/Cluster (Nodes Cordon+Drain+Labels, Namespaces, Events, Quotas, RBAC)/Workloads (+CronJob Suspend, HPAs, Aggregated Logs)/Pods (Live CPU/Mem, continue pagination, Env/Probes/Volumes detail, Logs & xterm.js Terminal)/Network (Services, Ingresses, NetworkPolicies & 127.0.0.1 Port-Forward)/Configs (ConfigMap CRUD & TLS Secret expiry badge)/Storage/CRDs & Helm v3, Create from YAML with Dry-Run, YAML Diff Apply, and 38 MCP tools across 7 toolsets.",
+  "releaseNotes": "v0.1.7: Security & reliability hardening (immediately tear down established TCP/WebSocket port-forward tunnels on stop/disconnect, override xterm.js linkHandler via openExternalUrl, validate & exact-match Helm release label selectors, evict MCP pool sessions on disconnect/config change, static CGO_ENABLED=0 builds), Kuboard-style workbench polish (multi-cluster/namespace switcher, layered Workload board & detail page, Pod file browser, batch image & HPA updates, YAML tree/fold editor), balanced Cluster Overview layout with Cluster Resource Summary, and localized readable K8s enum/terminology tags with raw-term tooltips.",
   "localizations": {
     "zh-CN": {
       "name": "Kubernetes",

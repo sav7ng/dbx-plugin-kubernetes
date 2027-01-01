@@ -46,10 +46,28 @@ func (p *Pool) GetOrCreate(ctx context.Context, connID string, cfg k8s.EndpointC
 	}
 	if connID != "" {
 		p.mu.Lock()
+		prev, existed := p.sessions[connID]
 		p.sessions[connID] = pooledSession{fingerprint: fp, svc: svc}
 		p.mu.Unlock()
+		if existed && prev.svc != nil && prev.svc != svc {
+			prev.svc.Close()
+		}
 	}
 	return svc, nil
+}
+
+// Evict removes and closes any cached MCP session for connID (e.g., on disconnect or config update).
+func (p *Pool) Evict(connID string) {
+	if connID == "" {
+		return
+	}
+	p.mu.Lock()
+	prev, ok := p.sessions[connID]
+	delete(p.sessions, connID)
+	p.mu.Unlock()
+	if ok && prev.svc != nil {
+		prev.svc.Close()
+	}
 }
 
 func TextResult(text string, isError bool) map[string]any {

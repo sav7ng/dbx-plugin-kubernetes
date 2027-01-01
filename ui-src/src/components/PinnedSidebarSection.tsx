@@ -3,13 +3,12 @@ import { AppstoreOutlined, CloseOutlined, FolderOutlined, PushpinFilled } from '
 import { Flex, Tooltip, Typography } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useWorkbench } from '../context/WorkbenchContext';
-import type { WorkloadTarget } from '../context/WorkbenchContext';
 
 export const PinnedSidebarSection: React.FC<{ collapsed: boolean; onExpandSidebar: () => void }> = ({
   collapsed,
   onExpandSidebar,
 }) => {
-  const { t, pinnedItems, setNamespace, openWorkloadDetail, unpinItem } = useWorkbench();
+  const { t, pinnedItems, setNamespace, unpinItem } = useWorkbench();
   const navigate = useNavigate();
 
   if (collapsed) {
@@ -50,11 +49,7 @@ export const PinnedSidebarSection: React.FC<{ collapsed: boolean; onExpandSideba
                   setNamespace(item.key);
                   navigate('/workloads');
                 } else if (item.namespace && item.workloadKind) {
-                  openWorkloadDetail({
-                    kind: item.workloadKind as WorkloadTarget['kind'],
-                    namespace: item.namespace,
-                    name: item.label,
-                  });
+                  navigate(`/workloads/${item.workloadKind}/${encodeURIComponent(item.namespace)}/${encodeURIComponent(item.label)}`);
                 }
               }}
             >

@@ -4,10 +4,13 @@ import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminLayout } from './components/AdminLayout';
+import { ClusterNamespaceSwitcherModal } from './components/ClusterNamespaceSwitcherModal';
+import { ConnectionPickerView } from './components/ConnectionPickerView';
 import { CreateResourceModal } from './components/CreateResourceModal';
 import { NodeDetailDrawer } from './components/NodeDetailDrawer';
 import { PodDetailDrawer } from './components/PodDetailDrawer';
 import { PodExecDrawer } from './components/PodExecDrawer';
+import { PodFileBrowserModal } from './components/PodFileBrowserModal';
 import { PodLogDrawer } from './components/PodLogDrawer';
 import { PortForwardModal } from './components/PortForwardModal';
 import { ResourceYamlDrawer } from './components/ResourceYamlDrawer';
@@ -21,6 +24,7 @@ import { ExtensionsPage } from './pages/ExtensionsPage';
 import { NetworkPage } from './pages/NetworkPage';
 import { PodsPage } from './pages/PodsPage';
 import { StoragePage } from './pages/StoragePage';
+import { WorkloadDetailPage } from './pages/WorkloadDetailPage';
 import { WorkloadsPage } from './pages/WorkloadsPage';
 import { buildAdminTheme } from './theme/theme';
 
@@ -43,8 +47,10 @@ const AppShell: React.FC = () => {
             <Routes>
               <Route element={<AdminLayout />}>
                 <Route path="/" element={<DashboardPage />} />
+                <Route path="/clusters" element={<ConnectionPickerView />} />
                 <Route path="/cluster" element={<ClusterPage />} />
                 <Route path="/workloads" element={<WorkloadsPage />} />
+                <Route path="/workloads/:kind/:namespace/:name" element={<WorkloadDetailPage />} />
                 <Route path="/pods" element={<PodsPage />} />
                 <Route path="/network" element={<NetworkPage />} />
                 <Route path="/configs" element={<ConfigsPage />} />
@@ -55,6 +61,8 @@ const AppShell: React.FC = () => {
               </Route>
             </Routes>
             <PodLogDrawer />
+            <PodFileBrowserModal />
+            <ClusterNamespaceSwitcherModal />
             <PodExecDrawer />
             <PortForwardModal />
             <CreateResourceModal />

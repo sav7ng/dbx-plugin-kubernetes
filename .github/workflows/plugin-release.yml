@@ -19,7 +19,7 @@ jobs:
     uses: t8y2/dbx/.github/workflows/plugin-release-reusable.yml@plugin-cli-v0.1.11
     with:
       release-tag: ${{ inputs.release-tag || github.event.release.tag_name }}
-      package-command: (cd ui-src && npm install --no-package-lock && npm run build) && dbx-plugin package .
+      package-command: (cd ui-src && npm install --no-package-lock && npm run build) && CGO_ENABLED=0 dbx-plugin package .
       package-path: dist/*.dbxp
       metadata-path: dist/*.artifact.json
       plugin-cli-version: 0.1.11

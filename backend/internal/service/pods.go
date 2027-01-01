@@ -48,9 +48,14 @@ func (s *Service) ListPodsPage(ctx context.Context, namespace, keyword, nodeName
 	}
 
 	// Best-effort Pod Metrics merge (degrades gracefully if metrics-server absent).
-	type podMetric struct {
+	type containerMetric struct {
 		cpuMilli int64
 		memBytes int64
+	}
+	type podMetric struct {
+		cpuMilli   int64
+		memBytes   int64
+		containers map[string]containerMetric
 	}
 	metricsMap := map[string]podMetric{}
 	metricsOK := false
@@ -63,12 +68,18 @@ func (s *Service) ListPodsPage(ctx context.Context, namespace, keyword, nodeName
 			for _, item := range mList.Items {
 				key := getString(item, "metadata", "namespace") + "/" + getString(item, "metadata", "name")
 				var cpuTotal, memTotal int64
+				cMap := map[string]containerMetric{}
 				for _, rawC := range getSlice(item, "containers") {
 					cm := asMap(rawC)
-					cpuTotal += parseCPUMilli(getString(cm, "usage", "cpu"))
-					memTotal += parseMemBytes(getString(cm, "usage", "memory"))
+					cCPU := parseCPUMilli(getString(cm, "usage", "cpu"))
+					cMem := parseMemBytes(getString(cm, "usage", "memory"))
+					cpuTotal += cCPU
+					memTotal += cMem
+					if cName := getString(cm, "name"); cName != "" {
+						cMap[cName] = containerMetric{cpuMilli: cCPU, memBytes: cMem}
+					}
 				}
-				metricsMap[key] = podMetric{cpuMilli: cpuTotal, memBytes: memTotal}
+				metricsMap[key] = podMetric{cpuMilli: cpuTotal, memBytes: memTotal, containers: cMap}
 			}
 		}
 	}
@@ -82,6 +93,12 @@ func (s *Service) ListPodsPage(ctx context.Context, namespace, keyword, nodeName
 			if m, ok := metricsMap[ps.Namespace+"/"+ps.Name]; ok {
 				ps.CPUUsageMilli = m.cpuMilli
 				ps.MemUsageBytes = m.memBytes
+				for i := range ps.Containers {
+					if cm, exists := m.containers[ps.Containers[i].Name]; exists {
+						ps.Containers[i].CPUUsageMilli = cm.cpuMilli
+						ps.Containers[i].MemUsageBytes = cm.memBytes
+					}
+				}
 			}
 		}
 		if kw != "" && !strings.Contains(strings.ToLower(ps.Name), kw) &&
@@ -143,6 +160,7 @@ func summarizePod(item map[string]any) k8s.PodSummary {
 		stateStr := "unknown"
 		reason := ""
 		msg := ""
+		startedAt := ""
 		if st := getMap(cs, "state"); st != nil {
 			if w := getMap(st, "waiting"); w != nil {
 				stateStr = "waiting"
@@ -153,6 +171,7 @@ func summarizePod(item map[string]any) k8s.PodSummary {
 				}
 			} else if r := getMap(st, "running"); r != nil {
 				stateStr = "running"
+				startedAt = getString(r, "startedAt")
 			} else if tm := getMap(st, "terminated"); tm != nil {
 				stateStr = "terminated"
 				reason = getString(tm, "reason")
@@ -175,15 +194,17 @@ func summarizePod(item map[string]any) k8s.PodSummary {
 			}
 		}
 		containers = append(containers, k8s.ContainerSummary{
-			Name:         cName,
-			Image:        getString(c, "image"),
-			Ready:        ready,
-			RestartCount: restarts,
-			State:        stateStr,
-			Reason:       reason,
-			Message:      msg,
-			Ports:        ports,
-			Init:         isInit,
+			Name:            cName,
+			Image:           getString(c, "image"),
+			ImagePullPolicy: getString(c, "imagePullPolicy"),
+			Ready:           ready,
+			RestartCount:    restarts,
+			State:           stateStr,
+			Reason:          reason,
+			Message:         msg,
+			StartedAt:       startedAt,
+			Ports:           ports,
+			Init:            isInit,
 		})
 	}
 
@@ -193,6 +214,32 @@ func summarizePod(item map[string]any) k8s.PodSummary {
 	specContainers := getSlice(item, "spec", "containers")
 	for _, raw := range specContainers {
 		appendContainer(raw, false, statusByName)
+	}
+
+	ownerKind, ownerName := "", ""
+	for _, rawRef := range getSlice(item, "metadata", "ownerReferences") {
+		ref := asMap(rawRef)
+		if ownerKind == "" {
+			ownerKind = getString(ref, "kind")
+			ownerName = getString(ref, "name")
+		}
+		if getBool(ref, "controller") {
+			ownerKind = getString(ref, "kind")
+			ownerName = getString(ref, "name")
+			break
+		}
+	}
+
+	conditions := make([]k8s.PodConditionSummary, 0)
+	for _, rawCond := range getSlice(item, "status", "conditions") {
+		cm := asMap(rawCond)
+		conditions = append(conditions, k8s.PodConditionSummary{
+			Type:               getString(cm, "type"),
+			Status:             getString(cm, "status"),
+			Reason:             getString(cm, "reason"),
+			Message:            getString(cm, "message"),
+			LastTransitionTime: getString(cm, "lastTransitionTime"),
+		})
 	}
 
 	return k8s.PodSummary{
@@ -207,6 +254,9 @@ func summarizePod(item map[string]any) k8s.PodSummary {
 		PodIP:             getString(item, "status", "podIP"),
 		HostIP:            getString(item, "status", "hostIP"),
 		QOSClass:          getString(item, "status", "qosClass"),
+		OwnerKind:         ownerKind,
+		OwnerName:         ownerName,
+		Conditions:        conditions,
 		Containers:        containers,
 		CreationTimestamp: getString(item, "metadata", "creationTimestamp"),
 	}
@@ -228,6 +278,29 @@ func (s *Service) GetPod(ctx context.Context, namespace, name string) (map[strin
 	k8s.StripManagedFields(obj)
 	maskSensitiveEnvVars(obj)
 	summary := summarizePod(obj)
+
+	// Best-effort single-pod metrics enrichment.
+	var podMetricObj map[string]any
+	if err := s.client.DoJSON(ctx, http.MethodGet, fmt.Sprintf("/apis/metrics.k8s.io/v1beta1/namespaces/%s/pods/%s", encNS, encName), nil, nil, &podMetricObj); err == nil {
+		summary.MetricsAvailable = true
+		var totalCPU, totalMem int64
+		for _, rawC := range getSlice(podMetricObj, "containers") {
+			cm := asMap(rawC)
+			cName := getString(cm, "name")
+			cCPU := parseCPUMilli(getString(cm, "usage", "cpu"))
+			cMem := parseMemBytes(getString(cm, "usage", "memory"))
+			totalCPU += cCPU
+			totalMem += cMem
+			for i := range summary.Containers {
+				if summary.Containers[i].Name == cName {
+					summary.Containers[i].CPUUsageMilli = cCPU
+					summary.Containers[i].MemUsageBytes = cMem
+				}
+			}
+		}
+		summary.CPUUsageMilli = totalCPU
+		summary.MemUsageBytes = totalMem
+	}
 
 	allEvents, _ := s.ListEvents(ctx, namespace, "", 100)
 	events := make([]k8s.EventItem, 0)

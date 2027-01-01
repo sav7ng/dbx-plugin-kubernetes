@@ -1,32 +1,18 @@
 import React from 'react';
-import { Tag } from 'antd';
+import { Tag, Tooltip } from 'antd';
+import { useWorkbench } from '../context/WorkbenchContext';
+import { describeStatus, formatTermLabel, formatTermTooltip } from '../utils/k8sTerms';
 
-const STATUS_COLOR: Record<string, string> = {
-  Ready: 'success',
-  Running: 'success',
-  Healthy: 'success',
-  Active: 'success',
-  Bound: 'success',
-  Completed: 'success',
-  Succeeded: 'success',
-  Available: 'success',
-  Progressing: 'processing',
-  Pending: 'warning',
-  Suspended: 'default',
-  Cordoned: 'warning',
-  Terminating: 'warning',
-  Degraded: 'error',
-  NotReady: 'error',
-  Failed: 'error',
-  CrashLoopBackOff: 'error',
-  ImagePullBackOff: 'error',
-  ErrImagePull: 'error',
-  OOMKilled: 'error',
-  Warning: 'warning',
-  Normal: 'blue',
-};
-
-export const StatusTag: React.FC<{ status?: string }> = ({ status }) => {
-  const label = status || 'Unknown';
-  return <Tag color={STATUS_COLOR[label] || 'default'}>{label}</Tag>;
+export const StatusTag: React.FC<{ status?: string; style?: React.CSSProperties }> = ({ status, style }) => {
+  const { locale } = useWorkbench();
+  const isEn = locale === 'en';
+  const info = describeStatus(status);
+  const label = formatTermLabel(info, isEn);
+  const tip = formatTermTooltip(info, isEn);
+  const tag = (
+    <Tag color={info.color || 'default'} style={style}>
+      {label}
+    </Tag>
+  );
+  return tip ? <Tooltip title={tip}>{tag}</Tooltip> : tag;
 };

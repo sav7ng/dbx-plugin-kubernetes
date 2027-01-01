@@ -8,9 +8,10 @@ import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import type { PodListPage, PodSummary } from '../types/k8s';
 import { formatAge, formatBytes, formatCPU } from '../utils/format';
+import { compareAge, compareIP, compareNumber, compareRatio, compareText } from '../utils/tableSort';
 
 export const PodsPage: React.FC = () => {
-  const { connectionId, namespace, refreshTick, locale, openPodLogs, openPodExec, openPortForward, openPodDetail, openYaml } = useWorkbench();
+  const { connectionId, namespace, refreshTick, locale, openPodLogs, openPodExec, openPodFileBrowser, openPortForward, openPodDetail, openYaml } = useWorkbench();
   const isEn = locale === 'en';
   const [keyword, setKeyword] = useState('');
   const [items, setItems] = useState<PodSummary[]>([]);
@@ -91,12 +92,12 @@ export const PodsPage: React.FC = () => {
         />
       </div>
 
-      <Table
+      <Table<PodSummary>
         size="middle"
         rowKey={(r) => `${r.namespace}/${r.name}`}
         loading={loading}
         dataSource={items}
-        scroll={{ x: 1080 }}
+        scroll={{ x: metricsOK ? 1480 : 1340 }}
         pagination={{ pageSize: 20 }}
         columns={[
           {
@@ -104,26 +105,46 @@ export const PodsPage: React.FC = () => {
             dataIndex: 'name',
             width: 260,
             ellipsis: true,
+            sorter: (a, b) => compareText(a.name, b.name),
             render: (v: string, r) => (
               <Tooltip title={v}>
                 <a className="mono-text" onClick={() => openPodDetail({ namespace: r.namespace, name: v })}>{v}</a>
               </Tooltip>
             ),
           },
-          { title: 'Namespace', dataIndex: 'namespace', width: 130, ellipsis: true },
-          { title: isEn ? 'Status' : '状态', dataIndex: 'status', width: 130, render: (v: string) => <StatusTag status={v} /> },
-          { title: isEn ? 'Ready' : '就绪', width: 75, render: (_, r) => <span className="tabular-nums">{`${r.readyContainers}/${r.totalContainers}`}</span> },
+          {
+            title: isEn ? 'Namespace' : '命名空间',
+            dataIndex: 'namespace',
+            width: 130,
+            ellipsis: true,
+            sorter: (a, b) => compareText(a.namespace, b.namespace),
+          },
+          {
+            title: isEn ? 'Status' : '状态',
+            dataIndex: 'status',
+            width: 130,
+            sorter: (a, b) => compareText(a.status, b.status),
+            render: (v: string) => <StatusTag status={v} />,
+          },
+          {
+            title: isEn ? 'Ready' : '就绪',
+            width: 90,
+            sorter: (a, b) => compareRatio(a.readyContainers, a.totalContainers, b.readyContainers, b.totalContainers),
+            render: (_, r) => <span className="tabular-nums">{`${r.readyContainers}/${r.totalContainers}`}</span>,
+          },
           {
             title: isEn ? 'Restarts' : '重启',
             dataIndex: 'restartCount',
-            width: 75,
+            width: 95,
+            sorter: (a, b) => compareNumber(a.restartCount, b.restartCount),
             render: (v: number) => (v > 0 ? <Tag color={v >= 5 ? 'error' : 'warning'}>{v}</Tag> : <span className="tabular-nums">0</span>),
           },
           ...(metricsOK
             ? [
                 {
-                  title: 'CPU / Mem',
-                  width: 135,
+                  title: isEn ? 'CPU / Mem' : 'CPU / 内存',
+                  width: 140,
+                  sorter: (a: PodSummary, b: PodSummary) => compareNumber(a.cpuUsageMilli, b.cpuUsageMilli) || compareNumber(a.memUsageBytes, b.memUsageBytes),
                   render: (_: unknown, r: PodSummary) => (
                     <span className="tabular-nums" style={{ fontSize: 12 }}>
                       {`${formatCPU(r.cpuUsageMilli)} / ${formatBytes(r.memUsageBytes)}`}
@@ -132,12 +153,31 @@ export const PodsPage: React.FC = () => {
                 },
               ]
             : []),
-          { title: isEn ? 'Node' : '节点', dataIndex: 'nodeName', width: 150, ellipsis: true, render: (v: string) => <span className="mono-text">{v || '-'}</span> },
-          { title: 'Pod IP', dataIndex: 'podIp', width: 120, render: (v: string) => <span className="mono-text">{v || '-'}</span> },
-          { title: isEn ? 'Age' : '存活', dataIndex: 'creationTimestamp', width: 70, render: formatAge },
+          {
+            title: isEn ? 'Node' : '节点',
+            dataIndex: 'nodeName',
+            width: 150,
+            ellipsis: true,
+            sorter: (a, b) => compareText(a.nodeName, b.nodeName),
+            render: (v: string) => <span className="mono-text">{v || '-'}</span>,
+          },
+          {
+            title: 'Pod IP',
+            dataIndex: 'podIp',
+            width: 120,
+            sorter: (a, b) => compareIP(a.podIp, b.podIp),
+            render: (v: string) => <span className="mono-text">{v || '-'}</span>,
+          },
+          {
+            title: isEn ? 'Age' : '存活',
+            dataIndex: 'creationTimestamp',
+            width: 85,
+            sorter: (a, b) => compareAge(a.creationTimestamp, b.creationTimestamp),
+            render: formatAge,
+          },
           {
             title: isEn ? 'Actions' : '操作',
-            width: 280,
+            width: 330,
             render: (_, r) => (
               <Space size={4} wrap>
                 <button type="button" className="k8s-action-btn k8s-action-btn--primary" onClick={() => openPodLogs({ namespace: r.namespace, name: r.name })}>
@@ -147,6 +187,13 @@ export const PodsPage: React.FC = () => {
                   <>
                     <button type="button" className="k8s-action-btn" onClick={() => openPodExec({ namespace: r.namespace, name: r.name })}>
                       {isEn ? 'Terminal' : '终端'}
+                    </button>
+                    <button
+                      type="button"
+                      className="k8s-action-btn"
+                      onClick={() => openPodFileBrowser({ namespace: r.namespace, pod: r.name, container: r.containers?.find((c) => !c.init)?.name })}
+                    >
+                      {isEn ? 'Files' : '文件'}
                     </button>
                     <button
                       type="button"

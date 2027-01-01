@@ -65,12 +65,36 @@ func (s *Service) ListWorkloads(ctx context.Context, kind, namespace, keyword st
 }
 
 func summarizeWorkload(canonical string, item map[string]any) k8s.WorkloadSummary {
+	labels := getStringMap(item, "metadata", "labels")
+	annotations := getStringMap(item, "metadata", "annotations")
+	layer := ""
+	for _, candidate := range []string{
+		annotations["k8s.kuboard.cn/layer"],
+		labels["k8s.kuboard.cn/layer"],
+		labels["app.kubernetes.io/part-of"],
+		labels["tier"],
+		labels["layer"],
+	} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			layer = trimmed
+			break
+		}
+	}
+	desc := strings.TrimSpace(annotations["k8s.kuboard.cn/displayName"])
+	if desc == "" {
+		desc = strings.TrimSpace(annotations["description"])
+	}
 	ws := k8s.WorkloadSummary{
 		Kind:              canonical,
 		Name:              getString(item, "metadata", "name"),
 		Namespace:         getString(item, "metadata", "namespace"),
 		Images:            extractTemplateImages(canonical, item),
+		Containers:        extractTemplateContainers(canonical, item),
 		Selector:          getStringMap(item, "spec", "selector", "matchLabels"),
+		Layer:             layer,
+		Description:       desc,
+		Labels:            labels,
+		Annotations:       annotations,
 		CreationTimestamp: getString(item, "metadata", "creationTimestamp"),
 	}
 	switch canonical {
@@ -166,6 +190,25 @@ func extractTemplateImages(canonical string, item map[string]any) []string {
 	return out
 }
 
+func extractTemplateContainers(canonical string, item map[string]any) []k8s.WorkloadContainerImage {
+	var containers []any
+	if canonical == "CronJob" {
+		containers = getSlice(item, "spec", "jobTemplate", "spec", "template", "spec", "containers")
+	} else {
+		containers = getSlice(item, "spec", "template", "spec", "containers")
+	}
+	out := make([]k8s.WorkloadContainerImage, 0, len(containers))
+	for _, raw := range containers {
+		cm := asMap(raw)
+		name := getString(cm, "name")
+		img := getString(cm, "image")
+		if name != "" || img != "" {
+			out = append(out, k8s.WorkloadContainerImage{Name: name, Image: img})
+		}
+	}
+	return out
+}
+
 func (s *Service) GetWorkload(ctx context.Context, kind, namespace, name string) (map[string]any, *k8s.APIError) {
 	base, plural, canonical, err := workloadAPIBase(kind)
 	if err != nil {
@@ -210,12 +253,73 @@ func (s *Service) GetWorkload(ctx context.Context, kind, namespace, name string)
 		}
 	}
 
+	// Best-effort correlate Services, Ingresses, and matching HPA for Kuboard-style detail tabs.
+	tmplLabels := getStringMap(obj, "spec", "template", "metadata", "labels")
+	if canonical == "CronJob" {
+		tmplLabels = getStringMap(obj, "spec", "jobTemplate", "spec", "template", "metadata", "labels")
+	}
+	if len(tmplLabels) == 0 {
+		tmplLabels = summary.Selector
+	}
+
+	matchedServices := make([]k8s.ServiceSummary, 0)
+	svcNameSet := map[string]bool{}
+	if len(tmplLabels) > 0 {
+		if allSvcs, sErr := s.ListServices(ctx, namespace, ""); sErr == nil {
+			for _, svc := range allSvcs {
+				if len(svc.Selector) == 0 {
+					continue
+				}
+				match := true
+				for k, v := range svc.Selector {
+					if tmplLabels[k] != v {
+						match = false
+						break
+					}
+				}
+				if match {
+					matchedServices = append(matchedServices, svc)
+					svcNameSet[svc.Name] = true
+				}
+			}
+		}
+	}
+
+	matchedIngresses := make([]k8s.IngressSummary, 0)
+	if len(svcNameSet) > 0 {
+		if allIngs, iErr := s.ListIngresses(ctx, namespace, ""); iErr == nil {
+			for _, ing := range allIngs {
+				for _, rule := range ing.Rules {
+					if svcNameSet[rule.Backend] {
+						matchedIngresses = append(matchedIngresses, ing)
+						break
+					}
+				}
+			}
+		}
+	}
+
+	var matchedHPA *k8s.HPASummary
+	targetKey := canonical + "/" + name
+	if allHPAs, hErr := s.ListHPAs(ctx, namespace, ""); hErr == nil {
+		for i := range allHPAs {
+			if strings.EqualFold(allHPAs[i].TargetRef, targetKey) {
+				cp := allHPAs[i]
+				matchedHPA = &cp
+				break
+			}
+		}
+	}
+
 	return map[string]any{
 		"summary":   summary,
 		"object":    obj,
 		"pods":      pods,
 		"revisions": revisions,
 		"events":    events,
+		"services":  matchedServices,
+		"ingresses": matchedIngresses,
+		"hpa":       matchedHPA,
 	}, nil
 }
 
@@ -404,6 +508,55 @@ func (s *Service) UpdateWorkloadImage(ctx context.Context, kind, namespace, name
 		"container":  targetContainer,
 		"image":      img,
 		"generation": getInt64(updated, "metadata", "generation"),
+	}, nil
+}
+
+func (s *Service) BatchUpdateWorkloadImages(ctx context.Context, items []k8s.BatchWorkloadImageItem) (*k8s.BatchOperationResult, *k8s.APIError) {
+	if len(items) == 0 || len(items) > k8s.MaxLimit {
+		return nil, k8s.NewError(k8s.ErrInvalidParams, fmt.Sprintf("批量修改镜像数量必须在 1 到 %d 之间", k8s.MaxLimit))
+	}
+	results := make([]k8s.BatchItemResult, len(items))
+	sem := make(chan struct{}, 5)
+	secrets := s.client.AllSecrets()
+	var wg sync.WaitGroup
+	for i, item := range items {
+		wg.Add(1)
+		go func(idx int, it k8s.BatchWorkloadImageItem) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			detail, err := s.UpdateWorkloadImage(ctx, it.Kind, it.Namespace, it.Name, it.Container, it.Image)
+			if err != nil {
+				results[idx] = k8s.BatchItemResult{
+					Kind:      it.Kind,
+					Namespace: it.Namespace,
+					Name:      it.Name,
+					Success:   false,
+					Message:   k8s.Redact(err.Error(), secrets...),
+				}
+				return
+			}
+			results[idx] = k8s.BatchItemResult{
+				Kind:      it.Kind,
+				Namespace: it.Namespace,
+				Name:      it.Name,
+				Success:   true,
+				Detail:    detail,
+			}
+		}(i, item)
+	}
+	wg.Wait()
+	succeeded := 0
+	for _, r := range results {
+		if r.Success {
+			succeeded++
+		}
+	}
+	return &k8s.BatchOperationResult{
+		Total:     len(results),
+		Succeeded: succeeded,
+		Failed:    len(results) - succeeded,
+		Results:   results,
 	}, nil
 }
 

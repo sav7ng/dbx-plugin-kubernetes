@@ -15,6 +15,12 @@ import { getMessages, normalizeLocale, type LocaleKey, type Messages } from '../
 import type { ClusterStatus, NamespaceSummary } from '../types/k8s';
 import { LAST_CONNECTION_STORAGE_KEY, resolveInitialConnection } from '../utils/connectionSelection';
 import {
+  CLUSTER_META_STORAGE_KEY,
+  mergeClusterMeta,
+  normalizeClusterMetaMap,
+  type ClusterCardMeta,
+} from '../utils/clusterMetaCache';
+import {
   isItemPinned,
   normalizePinnedItems,
   PINNED_STORAGE_KEY,
@@ -35,6 +41,12 @@ export interface PodLogTarget {
 export interface PodExecTarget {
   namespace: string;
   name: string;
+  container?: string;
+}
+
+export interface PodFileBrowserTarget {
+  namespace: string;
+  pod: string;
   container?: string;
 }
 
@@ -88,11 +100,17 @@ interface WorkbenchContextValue {
   refreshTick: number;
   triggerRefresh: () => void;
   status: ClusterStatus | null;
+  metaLoading: boolean;
+  clusterMetaMap: Record<string, ClusterCardMeta>;
   namespaces: NamespaceSummary[];
+  namespacesLoading: boolean;
   namespace: string;
   setNamespace: (ns: string) => void;
   reloadMeta: () => Promise<void>;
   reconnect: () => Promise<void>;
+  switcherOpen: boolean;
+  openSwitcher: () => void;
+  closeSwitcher: () => void;
   // Shared drawers
   podLogTarget: PodLogTarget | null;
   openPodLogs: (target: PodLogTarget) => void;
@@ -100,6 +118,9 @@ interface WorkbenchContextValue {
   podExecTarget: PodExecTarget | null;
   openPodExec: (target: PodExecTarget) => void;
   closePodExec: () => void;
+  podFileBrowserTarget: PodFileBrowserTarget | null;
+  openPodFileBrowser: (target: PodFileBrowserTarget) => void;
+  closePodFileBrowser: () => void;
   portForwardTarget: PortForwardTarget | null;
   openPortForward: (target: PortForwardTarget) => void;
   closePortForward: () => void;
@@ -145,12 +166,17 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const isDark = themeMode === 'auto' ? hostAppearance === 'dark' : themeMode === 'dark';
   const [refreshTick, setRefreshTick] = useState(0);
   const [status, setStatus] = useState<ClusterStatus | null>(null);
+  const [metaLoading, setMetaLoading] = useState(false);
+  const [clusterMetaMap, setClusterMetaMap] = useState<Record<string, ClusterCardMeta>>({});
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
+  const [namespacesLoading, setNamespacesLoading] = useState(false);
   const [namespace, setNamespaceState] = useState('');
   const [pinnedItems, setPinnedItems] = useState<PinnedItem[]>([]);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const [podLogTarget, setPodLogTarget] = useState<PodLogTarget | null>(null);
   const [podExecTarget, setPodExecTarget] = useState<PodExecTarget | null>(null);
+  const [podFileBrowserTarget, setPodFileBrowserTarget] = useState<PodFileBrowserTarget | null>(null);
   const [portForwardTarget, setPortForwardTarget] = useState<PortForwardTarget | null>(null);
   const [workloadTarget, setWorkloadTarget] = useState<WorkloadTarget | null>(null);
   const [podDetailTarget, setPodDetailTarget] = useState<PodDetailTarget | null>(null);
@@ -168,9 +194,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const resetScopedState = useCallback(() => {
     setStatus(null);
     setNamespaces([]);
+    setNamespacesLoading(false);
     setNamespaceState('');
     setPodLogTarget(null);
     setPodExecTarget(null);
+    setPodFileBrowserTarget(null);
     setPortForwardTarget(null);
     setWorkloadTarget(null);
     setPodDetailTarget(null);
@@ -259,6 +287,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!mountedRef.current) return;
       if (savedTheme === 'auto' || savedTheme === 'light' || savedTheme === 'dark') {
         setThemeModeState(savedTheme);
+      }
+      const savedMeta = await storageGet<unknown>(CLUSTER_META_STORAGE_KEY);
+      if (mountedRef.current && savedMeta) {
+        setClusterMetaMap(normalizeClusterMetaMap(savedMeta));
       }
     })();
 
@@ -396,17 +428,38 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     void remember(NAMESPACE_STORAGE_KEY, trimmed);
   }, [remember]);
 
+  const recordClusterMeta = useCallback((cid: string, st: ClusterStatus) => {
+    setClusterMetaMap((prev) => {
+      const next = mergeClusterMeta(prev, cid, {
+        gitVersion: st.gitVersion,
+        serverUrl: st.serverUrl,
+        authMode: st.authMode,
+        contextName: st.contextName,
+        lastConnectedAt: Date.now(),
+      });
+      void storageSet(CLUSTER_META_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
   const reloadMeta = useCallback(async () => {
     const cid = connectionIdRef.current;
     if (!cid) return;
+    setMetaLoading(true);
     try {
       const st = await invokeRPC<ClusterStatus>('k8s/status', { connectionId: cid });
       if (mountedRef.current && connectionIdRef.current === cid) {
         setStatus(st);
+        recordClusterMeta(cid, st);
       }
     } catch {
       // Ignore gracefully when disconnected.
+    } finally {
+      if (mountedRef.current && connectionIdRef.current === cid) {
+        setMetaLoading(false);
+      }
     }
+    setNamespacesLoading(true);
     try {
       const res = await invokeRPC<{ items: NamespaceSummary[] }>('k8s/namespaces/list', { connectionId: cid });
       if (mountedRef.current && connectionIdRef.current === cid) {
@@ -414,8 +467,12 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     } catch {
       // Ignore RBAC 403 on cluster-scoped namespaces gracefully.
+    } finally {
+      if (mountedRef.current && connectionIdRef.current === cid) {
+        setNamespacesLoading(false);
+      }
     }
-  }, []);
+  }, [recordClusterMeta]);
 
   const reconnect = useCallback(async () => {
     const cid = connectionIdRef.current;
@@ -423,9 +480,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const st = await invokeRPC<ClusterStatus>('k8s/reconnect', { connectionId: cid });
     if (mountedRef.current && connectionIdRef.current === cid) {
       setStatus(st);
+      recordClusterMeta(cid, st);
       setRefreshTick((n) => n + 1);
     }
-  }, []);
+  }, [recordClusterMeta]);
 
   useEffect(() => {
     if (!connectionId) return;
@@ -490,17 +548,26 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     refreshTick,
     triggerRefresh,
     status,
+    metaLoading,
+    clusterMetaMap,
     namespaces,
+    namespacesLoading,
     namespace,
     setNamespace,
     reloadMeta,
     reconnect,
+    switcherOpen,
+    openSwitcher: () => setSwitcherOpen(true),
+    closeSwitcher: () => setSwitcherOpen(false),
     podLogTarget,
     openPodLogs: setPodLogTarget,
     closePodLogs: () => setPodLogTarget(null),
     podExecTarget,
     openPodExec: setPodExecTarget,
     closePodExec: () => setPodExecTarget(null),
+    podFileBrowserTarget,
+    openPodFileBrowser: setPodFileBrowserTarget,
+    closePodFileBrowser: () => setPodFileBrowserTarget(null),
     portForwardTarget,
     openPortForward: setPortForwardTarget,
     closePortForward: () => setPortForwardTarget(null),
@@ -528,8 +595,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }), [
     ready, connectionId, connectionName, availableConnections, connectionsLoading, connectingConnectionId,
     connectError, refreshConnections, selectConnection, locale, t, isDark, hostAppearance, themeMode,
-    setThemeMode, themeTokens, refreshTick, triggerRefresh, status, namespaces, namespace, setNamespace,
-    reloadMeta, reconnect, podLogTarget, podExecTarget, portForwardTarget, workloadTarget, podDetailTarget, nodeDetailTarget, yamlTarget, createResourceOpen,
+    setThemeMode, themeTokens, refreshTick, triggerRefresh, status, clusterMetaMap, namespaces, namespace, setNamespace,
+    reloadMeta, reconnect, switcherOpen, podLogTarget, podExecTarget, podFileBrowserTarget, portForwardTarget, workloadTarget, podDetailTarget, nodeDetailTarget, yamlTarget, createResourceOpen,
+    namespacesLoading,
+    metaLoading,
     pinnedItems, isPinned, togglePin, unpinItem, remember, recall,
   ]);
 

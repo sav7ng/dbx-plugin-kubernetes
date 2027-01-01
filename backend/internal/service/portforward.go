@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,9 +43,77 @@ type portForwardEntry struct {
 	listener    net.Listener
 	ctx         context.Context
 	cancel      context.CancelFunc
+	connsMu     sync.Mutex
+	closed      bool
+	activeTCP   map[net.Conn]struct{}
+	activeWS    map[*k8s.WSConn]struct{}
 	activeConns int64
 	bytesIn     int64
 	bytesOut    int64
+}
+
+func (e *portForwardEntry) trackTCP(c net.Conn) bool {
+	e.connsMu.Lock()
+	defer e.connsMu.Unlock()
+	if e.closed {
+		return false
+	}
+	if e.activeTCP == nil {
+		e.activeTCP = map[net.Conn]struct{}{}
+	}
+	e.activeTCP[c] = struct{}{}
+	return true
+}
+
+func (e *portForwardEntry) untrackTCP(c net.Conn) {
+	e.connsMu.Lock()
+	delete(e.activeTCP, c)
+	e.connsMu.Unlock()
+}
+
+func (e *portForwardEntry) trackWS(ws *k8s.WSConn) bool {
+	e.connsMu.Lock()
+	defer e.connsMu.Unlock()
+	if e.closed {
+		return false
+	}
+	if e.activeWS == nil {
+		e.activeWS = map[*k8s.WSConn]struct{}{}
+	}
+	e.activeWS[ws] = struct{}{}
+	return true
+}
+
+func (e *portForwardEntry) untrackWS(ws *k8s.WSConn) {
+	e.connsMu.Lock()
+	delete(e.activeWS, ws)
+	e.connsMu.Unlock()
+}
+
+func (e *portForwardEntry) closeAll() {
+	e.cancel()
+	_ = e.listener.Close()
+
+	e.connsMu.Lock()
+	e.closed = true
+	tcpList := make([]net.Conn, 0, len(e.activeTCP))
+	for c := range e.activeTCP {
+		tcpList = append(tcpList, c)
+		delete(e.activeTCP, c)
+	}
+	wsList := make([]*k8s.WSConn, 0, len(e.activeWS))
+	for ws := range e.activeWS {
+		wsList = append(wsList, ws)
+		delete(e.activeWS, ws)
+	}
+	e.connsMu.Unlock()
+
+	for _, c := range tcpList {
+		_ = c.Close()
+	}
+	for _, ws := range wsList {
+		_ = ws.Close()
+	}
 }
 
 func (s *Service) StartPortForward(ctx context.Context, in PortForwardInput) (*PortForwardInfo, *k8s.APIError) {
@@ -157,6 +226,10 @@ func (s *Service) acceptPortForwardLoop(entry *portForwardEntry, pfPath string, 
 
 func (s *Service) handlePortForwardConn(entry *portForwardEntry, tcpConn net.Conn, pfPath string, pfQuery url.Values) {
 	defer tcpConn.Close()
+	if !entry.trackTCP(tcpConn) {
+		return
+	}
+	defer entry.untrackTCP(tcpConn)
 	atomic.AddInt64(&entry.activeConns, 1)
 	defer atomic.AddInt64(&entry.activeConns, -1)
 
@@ -167,6 +240,10 @@ func (s *Service) handlePortForwardConn(entry *portForwardEntry, tcpConn net.Con
 		return
 	}
 	defer ws.Close()
+	if !entry.trackWS(ws) {
+		return
+	}
+	defer entry.untrackWS(ws)
 
 	// Kubernetes portforward streams send a 2-byte little-endian port header first on channels 0 (data) and 1 (error).
 	dataHeaderSeen := false
@@ -258,8 +335,7 @@ func (s *Service) StopPortForward(id string) *k8s.APIError {
 	if !ok {
 		return k8s.NewError(k8s.ErrNotFound, "端口转发任务不存在")
 	}
-	entry.cancel()
-	_ = entry.listener.Close()
+	entry.closeAll()
 	return nil
 }
 
@@ -272,7 +348,6 @@ func (s *Service) StopAllPortForwards() {
 	}
 	s.pfMu.Unlock()
 	for _, entry := range all {
-		entry.cancel()
-		_ = entry.listener.Close()
+		entry.closeAll()
 	}
 }

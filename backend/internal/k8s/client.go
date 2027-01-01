@@ -21,10 +21,31 @@ const (
 )
 
 type Client struct {
-	cfg     EndpointConfig
-	baseURL *url.URL
-	http    *http.Client
-	secrets []string
+	cfg         EndpointConfig
+	baseURL     *url.URL
+	http        *http.Client
+	dialContext func(context.Context, string, string) (net.Conn, error)
+	secrets     []string
+}
+
+func buildDialContext(cfg EndpointConfig) (func(context.Context, string, string) (net.Conn, error), error) {
+	dialer := &net.Dialer{Timeout: cfg.Timeout}
+	if cfg.Proxy != nil {
+		if err := validateProxyConfig(cfg.Proxy); err != nil {
+			return nil, err
+		}
+		proxyCfg := *cfg.Proxy
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialViaProxy(ctx, dialer, proxyCfg, network, addr)
+		}, nil
+	}
+	if strings.TrimSpace(cfg.TunnelHost) != "" && cfg.TunnelPort > 0 {
+		tunnelAddr := net.JoinHostPort(strings.TrimSpace(cfg.TunnelHost), strconv.Itoa(cfg.TunnelPort))
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, tunnelAddr)
+		}, nil
+	}
+	return dialer.DialContext, nil
 }
 
 func NewClient(cfg EndpointConfig) (*Client, error) {
@@ -41,27 +62,25 @@ func NewClient(cfg EndpointConfig) (*Client, error) {
 		return nil, err
 	}
 
-	dialer := &net.Dialer{Timeout: cfg.Timeout}
-	dialContext := dialer.DialContext
-	if strings.TrimSpace(cfg.TunnelHost) != "" && cfg.TunnelPort > 0 {
-		tunnelAddr := net.JoinHostPort(strings.TrimSpace(cfg.TunnelHost), strconv.Itoa(cfg.TunnelPort))
-		dialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, tunnelAddr)
-		}
+	dialContext, err := buildDialContext(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	tr := &http.Transport{
 		TLSClientConfig:     tlsCfg,
 		DialContext:         dialContext,
+		Proxy:               nil, // Explicit DBX transport routing must not be bypassed by ambient env proxies.
 		MaxIdleConns:        20,
 		IdleConnTimeout:     cfg.Timeout * 2,
 		TLSHandshakeTimeout: cfg.Timeout,
 	}
 
 	client := &Client{
-		cfg:     cfg,
-		baseURL: parsedBase,
-		secrets: cfg.AllSecrets(),
+		cfg:         cfg,
+		baseURL:     parsedBase,
+		dialContext: dialContext,
+		secrets:     cfg.AllSecrets(),
 	}
 	client.http = &http.Client{
 		Transport: tr,

@@ -22,10 +22,19 @@ const (
 	MaxPodLogBytes = 512 * 1024
 )
 
+type ProxyConfig struct {
+	Type     string `json:"type"` // "socks5" (or "socks5h"), "http"
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
 type EndpointConfig struct {
 	ServerURL        string
 	TunnelHost       string
 	TunnelPort       int
+	Proxy            *ProxyConfig
 	AuthMode         string // "kubeconfig" | "token" | "client_cert" | "basic" | "anonymous"
 	ContextName      string
 	DefaultNamespace string
@@ -168,16 +177,35 @@ func (c EndpointConfig) AllSecrets() []string {
 	if c.Username != "" && c.Password != "" {
 		add(base64.StdEncoding.EncodeToString([]byte(c.Username + ":" + c.Password)))
 	}
+	if c.Proxy != nil {
+		add(c.Proxy.Password)
+		if c.Proxy.Username != "" && c.Proxy.Password != "" {
+			add(base64.StdEncoding.EncodeToString([]byte(c.Proxy.Username + ":" + c.Proxy.Password)))
+		}
+	}
 	return out
 }
 
 // Fingerprint computes a non-reversible cache key for MCP session pooling.
 func (c EndpointConfig) Fingerprint() string {
 	h := sha256.New()
+	proxyType, proxyHost, proxyPort, proxyUser, proxyPass := "", "", "0", "", ""
+	if c.Proxy != nil {
+		proxyType = c.Proxy.Type
+		proxyHost = c.Proxy.Host
+		proxyPort = strconv.Itoa(c.Proxy.Port)
+		proxyUser = c.Proxy.Username
+		proxyPass = c.Proxy.Password
+	}
 	parts := []string{
 		c.ServerURL,
 		c.TunnelHost,
 		strconv.Itoa(c.TunnelPort),
+		proxyType,
+		proxyHost,
+		proxyPort,
+		proxyUser,
+		proxyPass,
 		c.AuthMode,
 		c.ContextName,
 		c.DefaultNamespace,

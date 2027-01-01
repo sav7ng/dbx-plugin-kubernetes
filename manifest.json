@@ -4,7 +4,7 @@
   "id": "io.github.sav7ng.kubernetes",
   "name": "Kubernetes",
   "icon": "assets/plugin.svg",
-  "version": "0.1.0",
+  "version": "0.1.7",
   "publisher": "sav7ng",
   "description": "Kubernetes cluster console and MCP bridge inside DBX: Overview, Nodes (Cordon/Drain/Labels), Quotas & RBAC, Workloads & HPAs, Pods (Live Metrics, Pagination, Logs & xterm.js Terminal), Aggregated Workload Logs, Network (Services, Ingresses, NetworkPolicies & 127.0.0.1 Port-Forward), ConfigMaps CRUD & TLS-Expiry Secrets, Storage, CRDs & Helm v3, Create/Edit YAML with Dry-Run & Diff, and Release Manager primitives.",
   "source": "https://github.com/sav7ng/dbx-plugin-kubernetes",
@@ -231,6 +231,7 @@
       ],
       "workbench": "io.github.sav7ng.kubernetes.workbench",
       "capabilities": ["test", "connect", "disconnect"],
+      "proxy_route": true,
       "actions": [
         {
           "id": "parse-kubeconfig",

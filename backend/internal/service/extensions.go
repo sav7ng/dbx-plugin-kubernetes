@@ -309,10 +309,14 @@ func (s *Service) GetHelmRelease(ctx context.Context, namespace, name string) (*
 	if err != nil {
 		return nil, err
 	}
-	if _, err := k8s.EncodeSegment(name); err != nil {
+	trimmedName := strings.TrimSpace(name)
+	if _, err := k8s.EncodeSegment(trimmedName); err != nil {
 		return nil, err
 	}
-	q := url.Values{"labelSelector": {"owner=helm,name=" + name}}
+	if strings.ContainsAny(trimmedName, ",=! \t\r\n()") {
+		return nil, k8s.NewError(k8s.ErrInvalidParams, "Helm Release 名称包含非法字符")
+	}
+	q := url.Values{"labelSelector": {"owner=helm,name=" + trimmedName}}
 	var list struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -329,10 +333,13 @@ func (s *Service) GetHelmRelease(ctx context.Context, namespace, name string) (*
 		if dErr != nil {
 			continue
 		}
+		if rel.Name != trimmedName {
+			continue
+		}
 		decoded = append(decoded, rel)
 	}
 	if len(decoded) == 0 {
-		return nil, k8s.NewError(k8s.ErrNotFound, fmt.Sprintf("未找到 Helm Release: %s/%s", namespace, name))
+		return nil, k8s.NewError(k8s.ErrNotFound, fmt.Sprintf("未找到 Helm Release: %s/%s", namespace, trimmedName))
 	}
 	sort.Slice(decoded, func(i, j int) bool { return decoded[i].Version > decoded[j].Version })
 

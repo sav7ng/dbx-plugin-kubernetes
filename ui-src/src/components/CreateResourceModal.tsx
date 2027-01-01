@@ -86,7 +86,7 @@ export const CreateResourceModal: React.FC = () => {
   const { connectionId, namespace, createResourceOpen, closeCreateResource, locale, triggerRefresh } = useWorkbench();
   const isEn = locale === 'en';
   const [content, setContent] = useState(TEMPLATES.ConfigMap);
-  const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<'dryRun' | 'create' | null>(null);
   const [error, setError] = useState('');
   const [results, setResults] = useState<Array<{ ok: boolean; label: string }>>([]);
 
@@ -105,7 +105,7 @@ export const CreateResourceModal: React.FC = () => {
       return;
     }
 
-    setBusy(true);
+    setBusyMode(dryRun ? 'dryRun' : 'create');
     const out: Array<{ ok: boolean; label: string }> = [];
     for (const doc of docs) {
       const obj = doc as Record<string, any>;
@@ -123,7 +123,7 @@ export const CreateResourceModal: React.FC = () => {
       }
     }
     setResults(out);
-    setBusy(false);
+    setBusyMode(null);
 
     if (!dryRun && out.every((r) => r.ok)) {
       message.success(isEn ? `Created ${out.length} resource(s)` : `成功创建 ${out.length} 个资源`);
@@ -131,11 +131,13 @@ export const CreateResourceModal: React.FC = () => {
     }
   };
 
+  const isBusy = busyMode !== null;
+
   return (
     <Modal
       width={800}
       open={createResourceOpen}
-      onCancel={() => { setError(''); setResults([]); closeCreateResource(); }}
+      onCancel={() => { if (isBusy) return; setError(''); setResults([]); closeCreateResource(); }}
       title={
         <Space size={10}>
           <span>{isEn ? 'Create Resource from YAML' : '从 YAML 新建资源'}</span>
@@ -143,11 +145,11 @@ export const CreateResourceModal: React.FC = () => {
         </Space>
       }
       footer={[
-        <Button key="close" onClick={closeCreateResource}>{isEn ? 'Close' : '关闭'}</Button>,
-        <Button key="dry" loading={busy} onClick={() => void submitDocs(true)}>
+        <Button key="close" disabled={isBusy} onClick={closeCreateResource}>{isEn ? 'Close' : '关闭'}</Button>,
+        <Button key="dry" loading={busyMode === 'dryRun'} disabled={busyMode === 'create'} onClick={() => void submitDocs(true)}>
           {isEn ? 'Dry-Run Validate' : 'Dry-Run 预检'}
         </Button>,
-        <Button key="apply" type="primary" loading={busy} onClick={() => void submitDocs(false)}>
+        <Button key="apply" type="primary" loading={busyMode === 'create'} disabled={busyMode === 'dryRun'} onClick={() => void submitDocs(false)}>
           {isEn ? 'Create' : '确认创建'}
         </Button>,
       ]}
@@ -179,7 +181,7 @@ export const CreateResourceModal: React.FC = () => {
           />
         )}
 
-        <YamlCodeEditor value={content} onChange={setContent} height={380} />
+        <YamlCodeEditor value={content} onChange={setContent} height={380} locale={locale} />
       </Flex>
     </Modal>
   );

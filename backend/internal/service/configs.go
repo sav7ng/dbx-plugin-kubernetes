@@ -44,6 +44,7 @@ func (s *Service) ListConfigMaps(ctx context.Context, namespace, keyword string)
 			Namespace:         ns,
 			KeyCount:          len(keys),
 			Keys:              keys,
+			Immutable:         getBool(item, "immutable"),
 			CreationTimestamp: getString(item, "metadata", "creationTimestamp"),
 		})
 	}
@@ -78,6 +79,7 @@ func (s *Service) GetConfigMap(ctx context.Context, namespace, name string) (*k8
 		Namespace:         getString(obj, "metadata", "namespace"),
 		Data:              data,
 		Labels:            getStringMap(obj, "metadata", "labels"),
+		Immutable:         getBool(obj, "immutable"),
 		ResourceVersion:   getString(obj, "metadata", "resourceVersion"),
 		CreationTimestamp: getString(obj, "metadata", "creationTimestamp"),
 	}, nil
@@ -199,6 +201,7 @@ func (s *Service) ListSecrets(ctx context.Context, namespace, keyword string) ([
 			Type:              getString(item, "type"),
 			KeyCount:          len(keys),
 			Keys:              keys,
+			Immutable:         getBool(item, "immutable"),
 			CreationTimestamp: getString(item, "metadata", "creationTimestamp"),
 		}
 		if rawCrt, ok := data["tls.crt"].(string); ok && rawCrt != "" {
@@ -243,6 +246,7 @@ func (s *Service) GetSecret(ctx context.Context, namespace, name string) (*k8s.S
 		Namespace:         getString(obj, "metadata", "namespace"),
 		Type:              getString(obj, "type"),
 		Data:              data,
+		Immutable:         getBool(obj, "immutable"),
 		CreationTimestamp: getString(obj, "metadata", "creationTimestamp"),
 	}
 	if rawCrt, ok := data["tls.crt"]; ok && rawCrt != "" {

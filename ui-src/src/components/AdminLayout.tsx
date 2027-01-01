@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
   Breadcrumb,
@@ -19,27 +19,28 @@ import type { MenuProps } from 'antd';
 import {
   ApiOutlined,
   AppstoreOutlined,
-  CheckOutlined,
   CloudServerOutlined,
   ClusterOutlined,
   ContainerOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   DesktopOutlined,
-  DownOutlined,
   FileTextOutlined,
   GithubOutlined,
   HomeOutlined,
   MoonOutlined,
   PlusOutlined,
   ReloadOutlined,
+  StarFilled,
   SunOutlined,
+  SwapOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { openExternalUrl } from '../bridge/dbx';
 import { useWorkbench, type ThemeMode } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
+import { filterAndSortNamespaces } from '../utils/namespaceSwitcher';
 import { ConnectionPickerView } from './ConnectionPickerView';
 import { PinnedSidebarSection } from './PinnedSidebarSection';
 
@@ -56,13 +57,13 @@ export const AdminLayout: React.FC = () => {
     locale,
     connectionId,
     connectionName,
-    availableConnections,
-    connectionsLoading,
     connectingConnectionId,
-    refreshConnections,
-    selectConnection,
+    connectError,
+    openSwitcher,
     status,
+    metaLoading,
     namespaces,
+    namespacesLoading,
     namespace,
     setNamespace,
     isDark,
@@ -74,6 +75,33 @@ export const AdminLayout: React.FC = () => {
     pinnedItems,
   } = useWorkbench();
   const isEn = locale === 'en';
+
+  useEffect(() => {
+    if (connectError && connectionId) {
+      message.error(connectError);
+    }
+  }, [connectError, connectionId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k' || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('.xterm, .k8s-code-editor-shell')))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      openSwitcher();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openSwitcher]);
 
   const themeMenuItems: MenuProps['items'] = [
     {
@@ -108,6 +136,7 @@ export const AdminLayout: React.FC = () => {
 
   const routeMeta: Record<string, { group: string; title: string }> = {
     '/': { group: t.groupOverview, title: t.navDashboard },
+    '/clusters': { group: t.groupOverview, title: t.navClusterList },
     '/cluster': { group: t.groupCluster, title: t.navCluster },
     '/workloads': { group: t.groupWorkloads, title: t.navWorkloads },
     '/pods': { group: t.groupWorkloads, title: t.navPods },
@@ -122,7 +151,10 @@ export const AdminLayout: React.FC = () => {
     {
       type: 'group',
       label: t.groupOverview,
-      children: [{ key: '/', icon: <DashboardOutlined />, label: t.navDashboard }],
+      children: [
+        { key: '/', icon: <DashboardOutlined />, label: t.navDashboard },
+        { key: '/clusters', icon: <CloudServerOutlined />, label: t.navClusterList },
+      ],
     },
     {
       type: 'group',
@@ -165,72 +197,70 @@ export const AdminLayout: React.FC = () => {
   const handleRefresh = () => {
     setSpinning(true);
     triggerRefresh();
-    window.setTimeout(() => setSpinning(false), 450);
+    window.setTimeout(() => setSpinning(false), 380);
   };
 
-  const selectedRoute = location.pathname === '/' ? '/' : `/${location.pathname.split('/')[1]}`;
-  const currentMeta = routeMeta[selectedRoute] || { group: t.appName, title: t.navDashboard };
-  const connBadgeStatus = !connectionId
-    ? (connectingConnectionId ? 'processing' : 'default')
-    : status?.connected ? 'success' : status ? 'error' : 'processing';
-  const pillLabel = connectionId
-    ? connectionName
-    : connectingConnectionId
-      ? (isEn ? 'Connecting...' : '正在连接...')
-      : (isEn ? 'Select Cluster' : '选择集群');
-  const canSwitchConnection = availableConnections.length > 0 || Boolean(connectingConnectionId);
+  const isGlobalRefreshing = spinning || metaLoading || namespacesLoading;
 
-  const connectionMenuItems: MenuProps['items'] = [
-    ...availableConnections.map((conn) => ({
-      key: conn.id,
-      disabled: Boolean(connectingConnectionId),
-      icon: <Badge status={conn.connected ? 'success' : 'default'} />,
-      label: (
-        <Flex align="center" justify="space-between" gap={12} style={{ minWidth: 168 }}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conn.name}</span>
-          {conn.id === connectionId && <CheckOutlined style={{ fontSize: 11, color: token.colorPrimary }} />}
-        </Flex>
-      ),
-    })),
-    ...(availableConnections.length > 0 ? [{ type: 'divider' as const }] : []),
-    {
-      key: '__refresh__',
-      icon: <ReloadOutlined spin={connectionsLoading} />,
-      label: isEn ? 'Refresh connections' : '刷新连接列表',
-    },
-  ];
+  const pathParts = location.pathname.split('/').filter(Boolean);
+  const selectedRoute = pathParts.length === 0 ? '/' : `/${pathParts[0]}`;
+  const isWorkloadDetail = pathParts[0] === 'workloads' && pathParts.length >= 4;
+  const workloadDetailName = isWorkloadDetail ? decodeURIComponent(pathParts[3]) : '';
+  const currentMeta = routeMeta[selectedRoute] || { group: t.appName, title: t.navDashboard };
+  const connBadgeStatus = connectingConnectionId
+    ? 'processing'
+    : !connectionId
+      ? 'default'
+      : status?.connected ? 'success' : status ? 'error' : 'processing';
+  const pillLabel = connectingConnectionId
+    ? (isEn ? 'Connecting...' : '正在连接...')
+    : connectionId
+      ? connectionName
+      : (isEn ? 'Select Cluster' : '选择集群');
+
+  const starredNsKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of pinnedItems) {
+      if (item.kind === 'namespace') set.add(item.key);
+    }
+    return set;
+  }, [pinnedItems]);
+
+  const sortedNamespaces = useMemo(
+    () => filterAndSortNamespaces(namespaces, starredNsKeys, '', true),
+    [namespaces, starredNsKeys],
+  );
 
   const connectionPill = (
-    <span
-      className="mono-text"
-      role={canSwitchConnection ? 'button' : undefined}
-      tabIndex={canSwitchConnection ? 0 : undefined}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        padding: '3px 10px',
-        borderRadius: 6,
-        background: 'var(--k8s-bg-subcard)',
-        border: '1px solid var(--k8s-border-subtle)',
-        fontSize: 12,
-        color: 'var(--k8s-text-secondary)',
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        minWidth: 0,
-        cursor: canSwitchConnection ? 'pointer' : 'default',
-      }}
-    >
-      <Badge status={connBadgeStatus} />
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{pillLabel}</span>
-      {canSwitchConnection && <DownOutlined style={{ fontSize: 9, opacity: 0.65, flexShrink: 0 }} />}
-    </span>
+    <Tooltip title={isEn ? 'Switch Cluster / Namespace (⌘K)' : '切换集群 / 命名空间（⌘K）'}>
+      <button
+        type="button"
+        onClick={openSwitcher}
+        className="k8s-header-cluster-pill mono-text"
+        aria-label={t.switchClusterNamespace}
+      >
+        <Badge status={connBadgeStatus} />
+        <span className="k8s-header-cluster-pill-name">{pillLabel}</span>
+        <SwapOutlined className="k8s-header-cluster-pill-icon" />
+      </button>
+    </Tooltip>
   );
 
   const nsOptions = [
-    { value: '', label: t.allNamespaces },
-    ...namespaces.map((ns) => ({ value: ns.name, label: ns.name })),
+    { value: '', label: t.allNamespaces, searchLabel: t.allNamespaces },
+    ...sortedNamespaces.map((ns) => {
+      const starred = starredNsKeys.has(ns.name);
+      return {
+        value: ns.name,
+        searchLabel: ns.name,
+        label: starred ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <StarFilled style={{ color: '#f59e0b', fontSize: 10, flexShrink: 0 }} />
+            <span>{ns.name}</span>
+          </span>
+        ) : ns.name,
+      };
+    }),
   ];
 
   return (
@@ -433,37 +463,30 @@ export const AdminLayout: React.FC = () => {
               <Breadcrumb
                 style={{ fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
                 items={[
-                  { title: <a onClick={() => navigate('/')}><HomeOutlined /></a> },
-                  { title: currentMeta.group },
-                  { title: currentMeta.title },
+                  { title: <a onClick={() => navigate('/clusters')}><HomeOutlined /></a> },
+                  {
+                    title: isWorkloadDetail ? (
+                      <a onClick={() => navigate('/workloads')}>{currentMeta.title}</a>
+                    ) : (
+                      currentMeta.group
+                    ),
+                  },
+                  {
+                    title: isWorkloadDetail ? (
+                      <span className="mono-text">{workloadDetailName}</span>
+                    ) : (
+                      currentMeta.title
+                    ),
+                  },
                 ]}
               />
               <Divider type="vertical" style={{ margin: 0, flexShrink: 0 }} />
-              {canSwitchConnection ? (
-                <Dropdown
-                  trigger={['click']}
-                  placement="bottomLeft"
-                  menu={{
-                    items: connectionMenuItems,
-                    selectedKeys: connectionId ? [connectionId] : [],
-                    onClick: ({ key }) => {
-                      if (key === '__refresh__') {
-                        void refreshConnections();
-                        return;
-                      }
-                      void selectConnection(String(key));
-                    },
-                  }}
-                >
-                  {connectionPill}
-                </Dropdown>
-              ) : (
-                connectionPill
-              )}
+              {connectionPill}
               {connectionId && (
                 <Select
                   size="small"
                   showSearch
+                  loading={namespacesLoading}
                   value={namespace}
                   onChange={setNamespace}
                   options={nsOptions}
@@ -471,7 +494,7 @@ export const AdminLayout: React.FC = () => {
                   placeholder={t.allNamespaces}
                   aria-label={t.namespace}
                   filterOption={(input, opt) =>
-                    String(opt?.label || '').toLowerCase().includes(input.toLowerCase())
+                    String((opt as { searchLabel?: string } | undefined)?.searchLabel || '').toLowerCase().includes(input.toLowerCase())
                   }
                 />
               )}
@@ -515,7 +538,7 @@ export const AdminLayout: React.FC = () => {
                 </Tooltip>
               </Dropdown>
               <Tooltip title={t.refresh}>
-                <Button icon={<ReloadOutlined spin={spinning} />} onClick={handleRefresh}>
+                <Button icon={<ReloadOutlined spin={isGlobalRefreshing} />} disabled={isGlobalRefreshing} onClick={handleRefresh}>
                   {t.refresh}
                 </Button>
               </Tooltip>

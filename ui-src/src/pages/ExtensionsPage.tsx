@@ -17,10 +17,14 @@ import { SearchOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
+import { TermTag } from '../components/TermTag';
+import { YamlCodeEditor } from '../components/YamlCodeEditor';
 import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
-import type { CRDSummary, CustomResourceItem, HelmReleaseDetail, HelmReleaseSummary } from '../types/k8s';
+import type { CRDSummary, CustomResourceItem, HelmReleaseDetail, HelmReleaseSummary, HelmResourceRef, HelmRevisionItem } from '../types/k8s';
 import { formatAge } from '../utils/format';
+import { describeCRDScope } from '../utils/k8sTerms';
+import { compareAge, compareNumber, compareText } from '../utils/tableSort';
 
 export const ExtensionsPage: React.FC = () => {
   const { connectionId, namespace, refreshTick, locale, openYaml } = useWorkbench();
@@ -40,7 +44,9 @@ export const ExtensionsPage: React.FC = () => {
 
   // Helm release drawer
   const [helmDetail, setHelmDetail] = useState<HelmReleaseDetail | null>(null);
+  const [helmTarget, setHelmTarget] = useState<{ namespace: string; name: string } | null>(null);
   const [helmLoading, setHelmLoading] = useState(false);
+  const [helmError, setHelmError] = useState('');
 
   const load = useCallback(async () => {
     if (!connectionId) return;
@@ -89,6 +95,8 @@ export const ExtensionsPage: React.FC = () => {
   };
 
   const openHelmRelease = async (rel: HelmReleaseSummary) => {
+    setHelmTarget({ namespace: rel.namespace, name: rel.name });
+    setHelmError('');
     setHelmLoading(true);
     setHelmDetail(null);
     try {
@@ -99,7 +107,7 @@ export const ExtensionsPage: React.FC = () => {
       });
       setHelmDetail(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setHelmError(err instanceof Error ? err.message : String(err));
     } finally {
       setHelmLoading(false);
     }
@@ -122,8 +130,8 @@ export const ExtensionsPage: React.FC = () => {
         activeKey={tab}
         onChange={(k) => setTab(k as 'crds' | 'helm')}
         items={[
-          { key: 'crds', label: 'CRDs' },
-          { key: 'helm', label: 'Helm Releases' },
+          { key: 'crds', label: isEn ? 'CRDs' : '自定义资源定义 (CRDs)' },
+          { key: 'helm', label: isEn ? 'Helm Releases' : 'Helm 应用发布' },
         ]}
       />
 
@@ -152,13 +160,44 @@ export const ExtensionsPage: React.FC = () => {
               dataIndex: 'kind',
               width: 190,
               ellipsis: true,
+              sorter: (a, b) => compareText(a.kind, b.kind),
               render: (v: string, r) => <a className="mono-text" onClick={() => void openCRDInstances(r)}>{v}</a>,
             },
-            { title: 'Group', dataIndex: 'group', width: 230, ellipsis: true },
-            { title: 'Version', dataIndex: 'version', width: 100, render: (v: string) => <Tag color="cyan">{v}</Tag> },
-            { title: 'Scope', dataIndex: 'scope', width: 120, render: (v: string) => <Tag>{v}</Tag> },
-            { title: 'Plural', dataIndex: 'plural', width: 160, ellipsis: true },
-            { title: isEn ? 'Age' : '存活', dataIndex: 'creationTimestamp', width: 80, render: formatAge },
+            {
+              title: 'Group',
+              dataIndex: 'group',
+              width: 230,
+              ellipsis: true,
+              sorter: (a, b) => compareText(a.group, b.group),
+            },
+            {
+              title: isEn ? 'Version' : '版本',
+              dataIndex: 'version',
+              width: 105,
+              sorter: (a, b) => compareText(a.version, b.version),
+              render: (v: string) => <Tag color="cyan">{v}</Tag>,
+            },
+            {
+              title: isEn ? 'Scope' : '作用域',
+              dataIndex: 'scope',
+              width: 120,
+              sorter: (a, b) => compareText(a.scope, b.scope),
+              render: (v: string) => <TermTag term={describeCRDScope(v)} isEn={isEn} />,
+            },
+            {
+              title: 'Plural',
+              dataIndex: 'plural',
+              width: 160,
+              ellipsis: true,
+              sorter: (a, b) => compareText(a.plural, b.plural),
+            },
+            {
+              title: isEn ? 'Age' : '存活',
+              dataIndex: 'creationTimestamp',
+              width: 90,
+              sorter: (a, b) => compareAge(a.creationTimestamp, b.creationTimestamp),
+              render: formatAge,
+            },
           ]}
         />
       ) : (
@@ -175,26 +214,57 @@ export const ExtensionsPage: React.FC = () => {
               dataIndex: 'name',
               width: 190,
               ellipsis: true,
+              sorter: (a, b) => compareText(a.name, b.name),
               render: (v: string, r) => <a className="mono-text" onClick={() => void openHelmRelease(r)}>{v}</a>,
             },
-            { title: 'Namespace', dataIndex: 'namespace', width: 130, ellipsis: true },
-            { title: 'Rev', dataIndex: 'revision', width: 70, render: (v: number, r) => `#${v} (${r.revisionCount})` },
+            {
+              title: isEn ? 'Namespace' : '命名空间',
+              dataIndex: 'namespace',
+              width: 130,
+              ellipsis: true,
+              sorter: (a, b) => compareText(a.namespace, b.namespace),
+            },
+            {
+              title: isEn ? 'Rev' : '版本号',
+              dataIndex: 'revision',
+              width: 90,
+              sorter: (a, b) => compareNumber(a.revision, b.revision),
+              render: (v: number, r) => `#${v} (${r.revisionCount})`,
+            },
             {
               title: isEn ? 'Status' : '状态',
               dataIndex: 'status',
-              width: 110,
-              render: (v: string) => <Tag color={v === 'deployed' ? 'success' : v === 'failed' ? 'error' : 'default'}>{v}</Tag>,
+              width: 115,
+              sorter: (a, b) => compareText(a.status, b.status),
+              render: (v: string) => <StatusTag status={v} />,
             },
-            { title: 'Chart', width: 190, ellipsis: true, render: (_, r) => <span className="mono-text">{`${r.chart}-${r.chartVersion}`}</span> },
-            { title: 'AppVersion', dataIndex: 'appVersion', width: 110 },
-            { title: isEn ? 'Updated' : '更新时间', dataIndex: 'lastDeployed', width: 110, render: formatAge },
+            {
+              title: 'Chart',
+              width: 190,
+              ellipsis: true,
+              sorter: (a, b) => compareText(`${a.chart}-${a.chartVersion}`, `${b.chart}-${b.chartVersion}`),
+              render: (_, r) => <span className="mono-text">{`${r.chart}-${r.chartVersion}`}</span>,
+            },
+            {
+              title: 'AppVersion',
+              dataIndex: 'appVersion',
+              width: 120,
+              sorter: (a, b) => compareText(a.appVersion, b.appVersion),
+            },
+            {
+              title: isEn ? 'Updated' : '更新时间',
+              dataIndex: 'lastDeployed',
+              width: 110,
+              sorter: (a, b) => compareAge(a.lastDeployed, b.lastDeployed),
+              render: formatAge,
+            },
           ]}
         />
       )}
 
       {/* CRD Custom Resource Instances Drawer */}
       <Drawer
-        width={800}
+        width="min(1040px, 90vw)"
         open={Boolean(selectedCRD)}
         onClose={() => setSelectedCRD(null)}
         title={selectedCRD ? <Space><Tag color="cyan">{selectedCRD.kind}</Tag><span className="mono-text">{`${selectedCRD.group}/${selectedCRD.version}`}</span></Space> : null}
@@ -208,10 +278,36 @@ export const ExtensionsPage: React.FC = () => {
           scroll={{ x: 640 }}
           pagination={{ pageSize: 20 }}
           columns={[
-            { title: isEn ? 'Name' : '名称', dataIndex: 'name', width: 220, ellipsis: true, render: (v: string) => <span className="mono-text">{v}</span> },
-            { title: 'Namespace', dataIndex: 'namespace', width: 130, render: (v?: string) => v || '-' },
-            { title: isEn ? 'Status' : '状态', dataIndex: 'statusSummary', width: 130, ellipsis: true, render: (v?: string) => v ? <StatusTag status={v} /> : '-' },
-            { title: isEn ? 'Age' : '存活', dataIndex: 'creationTimestamp', width: 70, render: formatAge },
+            {
+              title: isEn ? 'Name' : '名称',
+              dataIndex: 'name',
+              width: 220,
+              ellipsis: true,
+              sorter: (a, b) => compareText(a.name, b.name),
+              render: (v: string) => <span className="mono-text">{v}</span>,
+            },
+            {
+              title: isEn ? 'Namespace' : '命名空间',
+              dataIndex: 'namespace',
+              width: 130,
+              sorter: (a, b) => compareText(a.namespace, b.namespace),
+              render: (v?: string) => v || '-',
+            },
+            {
+              title: isEn ? 'Status' : '状态',
+              dataIndex: 'statusSummary',
+              width: 130,
+              ellipsis: true,
+              sorter: (a, b) => compareText(a.statusSummary, b.statusSummary),
+              render: (v?: string) => v ? <StatusTag status={v} /> : '-',
+            },
+            {
+              title: isEn ? 'Age' : '存活',
+              dataIndex: 'creationTimestamp',
+              width: 85,
+              sorter: (a, b) => compareAge(a.creationTimestamp, b.creationTimestamp),
+              render: formatAge,
+            },
             {
               title: 'YAML',
               width: 80,
@@ -241,11 +337,18 @@ export const ExtensionsPage: React.FC = () => {
 
       {/* Helm Release Detail Drawer */}
       <Drawer
-        width={820}
-        open={helmLoading || Boolean(helmDetail)}
-        onClose={() => { setHelmDetail(null); setHelmLoading(false); }}
-        title={helmDetail ? <Space><Tag color="cyan">Helm</Tag><span className="mono-text">{`${helmDetail.namespace}/${helmDetail.name}`}</span></Space> : 'Helm Release'}
+        width="min(1080px, 90vw)"
+        open={helmLoading || Boolean(helmDetail) || Boolean(helmError)}
+        onClose={() => { setHelmDetail(null); setHelmTarget(null); setHelmError(''); setHelmLoading(false); }}
+        title={
+          helmDetail ? (
+            <Space><Tag color="cyan">Helm</Tag><span className="mono-text">{`${helmDetail.namespace}/${helmDetail.name}`}</span></Space>
+          ) : helmTarget ? (
+            <Space><Tag color="cyan">Helm</Tag><span className="mono-text">{`${helmTarget.namespace}/${helmTarget.name}`}</span></Space>
+          ) : 'Helm Release'
+        }
       >
+        {helmError && <Alert type="error" showIcon message={helmError} style={{ marginBottom: 12 }} />}
         {helmLoading && !helmDetail ? (
           <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>
         ) : helmDetail ? (
@@ -258,21 +361,50 @@ export const ExtensionsPage: React.FC = () => {
                   <Flex vertical gap={14}>
                     <Descriptions size="small" bordered column={2}>
                       <Descriptions.Item label="Chart">{`${helmDetail.chart}-${helmDetail.chartVersion}`}</Descriptions.Item>
-                      <Descriptions.Item label="AppVersion">{helmDetail.appVersion || '-'}</Descriptions.Item>
-                      <Descriptions.Item label="Revision">{`#${helmDetail.revision}`}</Descriptions.Item>
-                      <Descriptions.Item label="Status"><Tag color={helmDetail.status === 'deployed' ? 'success' : 'default'}>{helmDetail.status}</Tag></Descriptions.Item>
+                      <Descriptions.Item label={isEn ? 'AppVersion' : '应用版本'}>{helmDetail.appVersion || '-'}</Descriptions.Item>
+                      <Descriptions.Item label={isEn ? 'Revision' : '当前版本'}>{`#${helmDetail.revision}`}</Descriptions.Item>
+                      <Descriptions.Item label={isEn ? 'Status' : '状态'}><StatusTag status={helmDetail.status} /></Descriptions.Item>
                     </Descriptions>
-                    <Table
+                    <Table<HelmRevisionItem>
                       size="small"
                       rowKey="revision"
                       pagination={false}
                       dataSource={helmDetail.revisions || []}
                       columns={[
-                        { title: 'Rev', dataIndex: 'revision', width: 70, render: (v: number) => `#${v}` },
-                        { title: 'Status', dataIndex: 'status', width: 110 },
-                        { title: 'Chart', dataIndex: 'chart', width: 180, ellipsis: true },
-                        { title: 'Description', dataIndex: 'description', ellipsis: true },
-                        { title: isEn ? 'Age' : '时间', dataIndex: 'lastDeployed', width: 80, render: formatAge },
+                        {
+                          title: isEn ? 'Rev' : '版本',
+                          dataIndex: 'revision',
+                          width: 80,
+                          sorter: (a, b) => compareNumber(a.revision, b.revision),
+                          render: (v: number) => `#${v}`,
+                        },
+                        {
+                          title: isEn ? 'Status' : '状态',
+                          dataIndex: 'status',
+                          width: 115,
+                          sorter: (a, b) => compareText(a.status, b.status),
+                          render: (v: string) => <StatusTag status={v} />,
+                        },
+                        {
+                          title: 'Chart',
+                          dataIndex: 'chart',
+                          width: 180,
+                          ellipsis: true,
+                          sorter: (a, b) => compareText(a.chart, b.chart),
+                        },
+                        {
+                          title: isEn ? 'Description' : '变更说明',
+                          dataIndex: 'description',
+                          ellipsis: true,
+                          sorter: (a, b) => compareText(a.description, b.description),
+                        },
+                        {
+                          title: isEn ? 'Age' : '时间',
+                          dataIndex: 'lastDeployed',
+                          width: 90,
+                          sorter: (a, b) => compareAge(a.lastDeployed, b.lastDeployed),
+                          render: formatAge,
+                        },
                       ]}
                     />
                   </Flex>
@@ -288,7 +420,7 @@ export const ExtensionsPage: React.FC = () => {
                       showIcon
                       message={isEn ? 'Keys matching password/secret/token/key/cert/tls are redacted automatically.' : '包含 password / secret / token / key / cert / tls 的键已自动脱敏为 <REDACTED>。'}
                     />
-                    <Input.TextArea className="k8s-yaml-editor" value={helmDetail.valuesYaml} readOnly autoSize={{ minRows: 16, maxRows: 30 }} />
+                    <YamlCodeEditor value={helmDetail.valuesYaml} readOnly height={420} locale={locale} />
                   </Flex>
                 ),
               },
@@ -296,16 +428,39 @@ export const ExtensionsPage: React.FC = () => {
                 key: 'resources',
                 label: `${isEn ? 'Resources' : '资源索引'} (${helmDetail.resources?.length || 0})`,
                 children: (
-                  <Table
+                  <Table<HelmResourceRef>
                     size="small"
                     rowKey={(r) => `${r.kind}/${r.namespace || ''}/${r.name}`}
                     pagination={false}
                     dataSource={helmDetail.resources || []}
                     columns={[
-                      { title: 'Kind', dataIndex: 'kind', width: 150, render: (v: string) => <Tag>{v}</Tag> },
-                      { title: 'APIVersion', dataIndex: 'apiVersion', width: 170 },
-                      { title: 'Namespace', dataIndex: 'namespace', width: 130, render: (v?: string) => v || '-' },
-                      { title: 'Name', dataIndex: 'name', ellipsis: true, render: (v: string) => <span className="mono-text">{v}</span> },
+                      {
+                        title: 'Kind',
+                        dataIndex: 'kind',
+                        width: 150,
+                        sorter: (a, b) => compareText(a.kind, b.kind),
+                        render: (v: string) => <Tag>{v}</Tag>,
+                      },
+                      {
+                        title: 'APIVersion',
+                        dataIndex: 'apiVersion',
+                        width: 170,
+                        sorter: (a, b) => compareText(a.apiVersion, b.apiVersion),
+                      },
+                      {
+                        title: 'Namespace',
+                        dataIndex: 'namespace',
+                        width: 130,
+                        sorter: (a, b) => compareText(a.namespace, b.namespace),
+                        render: (v?: string) => v || '-',
+                      },
+                      {
+                        title: 'Name',
+                        dataIndex: 'name',
+                        ellipsis: true,
+                        sorter: (a, b) => compareText(a.name, b.name),
+                        render: (v: string) => <span className="mono-text">{v}</span>,
+                      },
                     ]}
                   />
                 ),

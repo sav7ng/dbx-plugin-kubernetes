@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -59,25 +58,30 @@ func (c *Client) DialWebSocket(ctx context.Context, apiPath string, query url.Va
 		}
 	}
 
-	dialAddr := net.JoinHostPort(host, port)
-	if strings.TrimSpace(c.cfg.TunnelHost) != "" && c.cfg.TunnelPort > 0 {
-		dialAddr = net.JoinHostPort(strings.TrimSpace(c.cfg.TunnelHost), strconv.Itoa(c.cfg.TunnelPort))
+	targetAddr := net.JoinHostPort(host, port)
+	dialContext := c.dialContext
+	if dialContext == nil {
+		dialer := &net.Dialer{Timeout: c.cfg.Timeout}
+		dialContext = dialer.DialContext
+	}
+	tcpConn, err := dialContext(ctx, "tcp", targetAddr)
+	if err != nil {
+		return nil, NewError(ErrUpstream, "Kubernetes WebSocket 连接失败："+RedactAndTruncate(err.Error(), 320, c.secrets...))
 	}
 
-	dialer := &net.Dialer{Timeout: c.cfg.Timeout}
-	var rawConn net.Conn
+	var rawConn net.Conn = tcpConn
 	if strings.EqualFold(u.Scheme, "https") {
 		tlsCfg, tErr := buildTLSConfig(host, c.cfg)
 		if tErr != nil {
+			_ = tcpConn.Close()
 			return nil, NewError(ErrUpstream, "初始化 WebSocket TLS 失败："+Redact(tErr.Error(), c.secrets...))
 		}
-		td := &tls.Dialer{NetDialer: dialer, Config: tlsCfg}
-		rawConn, err = td.DialContext(ctx, "tcp", dialAddr)
-	} else {
-		rawConn, err = dialer.DialContext(ctx, "tcp", dialAddr)
-	}
-	if err != nil {
-		return nil, NewError(ErrUpstream, "Kubernetes WebSocket 连接失败："+RedactAndTruncate(err.Error(), 320, c.secrets...))
+		tlsConn := tls.Client(tcpConn, tlsCfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = tcpConn.Close()
+			return nil, NewError(ErrUpstream, "Kubernetes WebSocket TLS 握手失败："+RedactAndTruncate(err.Error(), 320, c.secrets...))
+		}
+		rawConn = tlsConn
 	}
 
 	keyBytes := make([]byte, 16)

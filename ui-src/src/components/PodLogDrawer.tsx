@@ -7,7 +7,9 @@ import {
   Input,
   Select,
   Space,
+  Spin,
   Switch,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -129,21 +131,36 @@ export const PodLogDrawer: React.FC = () => {
 
   return (
     <Drawer
-      width={920}
+      width="min(1160px, 92vw)"
       open={Boolean(podLogTarget)}
       onClose={closePodLogs}
+      styles={{ header: { gap: 12 } }}
       title={
         podLogTarget ? (
-          <Space size={8}>
-            <span>{isEn ? 'Pod Logs' : 'Pod 实时日志'}</span>
-            <Typography.Text type="secondary" className="mono-text" style={{ fontSize: 12 }}>
-              {`${podLogTarget.namespace}/${podLogTarget.name}`}
-            </Typography.Text>
-          </Space>
+          <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+            <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {isEn ? 'Pod Logs' : 'Pod 实时日志'}
+            </span>
+            <Tooltip title={`${podLogTarget.namespace}/${podLogTarget.name}`}>
+              <Typography.Text
+                type="secondary"
+                className="mono-text"
+                style={{
+                  fontSize: 12,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {`${podLogTarget.namespace}/${podLogTarget.name}`}
+              </Typography.Text>
+            </Tooltip>
+          </Flex>
         ) : null
       }
       extra={
-        <Space size={8}>
+        <Space size={8} style={{ flexShrink: 0 }}>
           <Button size="small" icon={<CopyOutlined />} onClick={() => void copyText(filteredText).then((ok) => ok && message.success(isEn ? 'Copied' : '已复制'))}>
             {isEn ? 'Copy' : '复制'}
           </Button>
@@ -209,9 +226,11 @@ export const PodLogDrawer: React.FC = () => {
         )}
         {error && <Alert type="error" showIcon message={error} />}
 
-        <div ref={termRef} className={`k8s-terminal ${wrap ? 'k8s-terminal--wrap' : ''}`}>
-          {filteredText || (loading ? (isEn ? 'Loading logs...' : '正在读取日志...') : (isEn ? '(empty log output)' : '（暂无日志输出）'))}
-        </div>
+        <Spin spinning={loading} tip={isEn ? 'Loading logs...' : '正在读取日志...'}>
+          <div ref={termRef} className={`k8s-terminal ${wrap ? 'k8s-terminal--wrap' : ''}`}>
+            {filteredText || (loading ? (isEn ? 'Loading logs...' : '正在读取日志...') : (isEn ? '(empty log output)' : '（暂无日志输出）'))}
+          </div>
+        </Spin>
       </Flex>
     </Drawer>
   );

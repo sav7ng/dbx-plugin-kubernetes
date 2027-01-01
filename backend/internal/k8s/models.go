@@ -79,36 +79,58 @@ type EventItem struct {
 	LastTimestamp string `json:"lastTimestamp"`
 }
 
+type WorkloadContainerImage struct {
+	Name  string `json:"name"`
+	Image string `json:"image"`
+}
+
 type WorkloadSummary struct {
-	Kind              string            `json:"kind"` // Deployment | StatefulSet | DaemonSet | Job | CronJob
-	Name              string            `json:"name"`
-	Namespace         string            `json:"namespace"`
-	Desired           int               `json:"desired"`
-	Ready             int               `json:"ready"`
-	Available         int               `json:"available"`
-	Updated           int               `json:"updated"`
-	Status            string            `json:"status"` // Healthy | Progressing | Degraded | Suspended | Completed | Failed
-	Images            []string          `json:"images"`
-	Schedule          string            `json:"schedule,omitempty"`
-	Suspend           bool              `json:"suspend,omitempty"`
-	LastScheduleTime  string            `json:"lastScheduleTime,omitempty"`
-	Active            int               `json:"active,omitempty"`
-	Succeeded         int               `json:"succeeded,omitempty"`
-	Failed            int               `json:"failed,omitempty"`
-	Selector          map[string]string `json:"selector,omitempty"`
-	CreationTimestamp string            `json:"creationTimestamp"`
+	Kind              string                   `json:"kind"` // Deployment | StatefulSet | DaemonSet | Job | CronJob
+	Name              string                   `json:"name"`
+	Namespace         string                   `json:"namespace"`
+	Desired           int                      `json:"desired"`
+	Ready             int                      `json:"ready"`
+	Available         int                      `json:"available"`
+	Updated           int                      `json:"updated"`
+	Status            string                   `json:"status"` // Healthy | Progressing | Degraded | Suspended | Completed | Failed
+	Images            []string                 `json:"images"`
+	Containers        []WorkloadContainerImage `json:"containers,omitempty"`
+	Schedule          string                   `json:"schedule,omitempty"`
+	Suspend           bool                     `json:"suspend,omitempty"`
+	LastScheduleTime  string                   `json:"lastScheduleTime,omitempty"`
+	Active            int                      `json:"active,omitempty"`
+	Succeeded         int                      `json:"succeeded,omitempty"`
+	Failed            int                      `json:"failed,omitempty"`
+	Selector          map[string]string        `json:"selector,omitempty"`
+	Layer             string                   `json:"layer,omitempty"`
+	Description       string                   `json:"description,omitempty"`
+	Labels            map[string]string        `json:"labels,omitempty"`
+	Annotations       map[string]string        `json:"annotations,omitempty"`
+	CreationTimestamp string                   `json:"creationTimestamp"`
+}
+
+type PodConditionSummary struct {
+	Type               string `json:"type"`
+	Status             string `json:"status"`
+	Reason             string `json:"reason,omitempty"`
+	Message            string `json:"message,omitempty"`
+	LastTransitionTime string `json:"lastTransitionTime,omitempty"`
 }
 
 type ContainerSummary struct {
-	Name         string   `json:"name"`
-	Image        string   `json:"image"`
-	Ready        bool     `json:"ready"`
-	RestartCount int      `json:"restartCount"`
-	State        string   `json:"state"`
-	Reason       string   `json:"reason,omitempty"`
-	Message      string   `json:"message,omitempty"`
-	Ports        []string `json:"ports,omitempty"`
-	Init         bool     `json:"init,omitempty"`
+	Name            string   `json:"name"`
+	Image           string   `json:"image"`
+	ImagePullPolicy string   `json:"imagePullPolicy,omitempty"`
+	Ready           bool     `json:"ready"`
+	RestartCount    int      `json:"restartCount"`
+	State           string   `json:"state"`
+	Reason          string   `json:"reason,omitempty"`
+	Message         string   `json:"message,omitempty"`
+	StartedAt       string   `json:"startedAt,omitempty"`
+	CPUUsageMilli   int64    `json:"cpuUsageMilli,omitempty"`
+	MemUsageBytes   int64    `json:"memUsageBytes,omitempty"`
+	Ports           []string `json:"ports,omitempty"`
+	Init            bool     `json:"init,omitempty"`
 }
 
 type EnvVarSummary struct {
@@ -141,12 +163,15 @@ type PodSummary struct {
 	NodeName          string             `json:"nodeName"`
 	PodIP             string             `json:"podIp"`
 	HostIP            string             `json:"hostIp"`
-	QOSClass          string             `json:"qosClass,omitempty"`
-	CPUUsageMilli     int64              `json:"cpuUsageMilli,omitempty"`
-	MemUsageBytes     int64              `json:"memUsageBytes,omitempty"`
-	MetricsAvailable  bool               `json:"metricsAvailable,omitempty"`
-	Containers        []ContainerSummary `json:"containers"`
-	CreationTimestamp string             `json:"creationTimestamp"`
+	QOSClass          string                `json:"qosClass,omitempty"`
+	OwnerKind         string                `json:"ownerKind,omitempty"`
+	OwnerName         string                `json:"ownerName,omitempty"`
+	Conditions        []PodConditionSummary `json:"conditions,omitempty"`
+	CPUUsageMilli     int64                 `json:"cpuUsageMilli,omitempty"`
+	MemUsageBytes     int64                 `json:"memUsageBytes,omitempty"`
+	MetricsAvailable  bool                  `json:"metricsAvailable,omitempty"`
+	Containers        []ContainerSummary    `json:"containers"`
+	CreationTimestamp string                `json:"creationTimestamp"`
 }
 
 type PodListPage struct {
@@ -234,6 +259,7 @@ type ConfigMapSummary struct {
 	Namespace         string   `json:"namespace"`
 	KeyCount          int      `json:"keyCount"`
 	Keys              []string `json:"keys"`
+	Immutable         bool     `json:"immutable,omitempty"`
 	CreationTimestamp string   `json:"creationTimestamp"`
 }
 
@@ -242,6 +268,7 @@ type ConfigMapDetail struct {
 	Namespace         string            `json:"namespace"`
 	Data              map[string]string `json:"data"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	Immutable         bool              `json:"immutable,omitempty"`
 	ResourceVersion   string            `json:"resourceVersion"`
 	CreationTimestamp string            `json:"creationTimestamp"`
 }
@@ -252,6 +279,7 @@ type SecretSummary struct {
 	Type              string   `json:"type"`
 	KeyCount          int      `json:"keyCount"`
 	Keys              []string `json:"keys"`
+	Immutable         bool     `json:"immutable,omitempty"`
 	TLSCertExpiry     string   `json:"tlsCertExpiry,omitempty"`
 	TLSDaysRemaining  *int     `json:"tlsDaysRemaining,omitempty"`
 	TLSExpired        bool     `json:"tlsExpired,omitempty"`
@@ -265,12 +293,44 @@ type SecretDetail struct {
 	Namespace         string            `json:"namespace"`
 	Type              string            `json:"type"`
 	Data              map[string]string `json:"data"` // base64 values (Workbench-only)
+	Immutable         bool              `json:"immutable,omitempty"`
 	TLSCertExpiry     string            `json:"tlsCertExpiry,omitempty"`
 	TLSDaysRemaining  *int              `json:"tlsDaysRemaining,omitempty"`
 	TLSExpired        bool              `json:"tlsExpired,omitempty"`
 	TLSSubject        string            `json:"tlsSubject,omitempty"`
 	TLSDNSNames       []string          `json:"tlsDnsNames,omitempty"`
 	CreationTimestamp string            `json:"creationTimestamp"`
+}
+
+// --- Container File Browser Models (Workbench-only) ---
+
+type PodFileEntry struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	IsDir      bool   `json:"isDir"`
+	IsSymlink  bool   `json:"isSymlink"`
+	LinkTarget string `json:"linkTarget,omitempty"`
+	Mode       string `json:"mode"`
+	Owner      string `json:"owner"`
+	Group      string `json:"group"`
+	Size       int64  `json:"size"`
+	ModTime    string `json:"modTime"`
+}
+
+type PodFileListResult struct {
+	Path       string         `json:"path"`
+	User       string         `json:"user,omitempty"`
+	Entries    []PodFileEntry `json:"entries"`
+	ShowHidden bool           `json:"showHidden"`
+}
+
+type PodFileReadResult struct {
+	Path          string `json:"path"`
+	Size          int64  `json:"size"`
+	ContentBase64 string `json:"contentBase64"`
+	IsBinary      bool   `json:"isBinary"`
+	Truncated     bool   `json:"truncated"`
+	TextPreview   string `json:"textPreview,omitempty"`
 }
 
 type PVCSummary struct {
@@ -417,15 +477,50 @@ type HelmReleaseDetail struct {
 // --- Governance & Autoscaling Models ---
 
 type HPASummary struct {
-	Name              string `json:"name"`
-	Namespace         string `json:"namespace"`
-	TargetRef         string `json:"targetRef"`
-	MinReplicas       int    `json:"minReplicas"`
-	MaxReplicas       int    `json:"maxReplicas"`
-	CurrentReplicas   int    `json:"currentReplicas"`
-	DesiredReplicas   int    `json:"desiredReplicas"`
-	MetricsSummary    string `json:"metricsSummary,omitempty"`
-	CreationTimestamp string `json:"creationTimestamp"`
+	Name                    string `json:"name"`
+	Namespace               string `json:"namespace"`
+	TargetRef               string `json:"targetRef"`
+	MinReplicas             int    `json:"minReplicas"`
+	MaxReplicas             int    `json:"maxReplicas"`
+	CurrentReplicas         int    `json:"currentReplicas"`
+	DesiredReplicas         int    `json:"desiredReplicas"`
+	CPUTargetUtilization    *int   `json:"cpuTargetUtilization,omitempty"`
+	MemoryTargetUtilization *int   `json:"memoryTargetUtilization,omitempty"`
+	MetricsSummary          string `json:"metricsSummary,omitempty"`
+	CreationTimestamp       string `json:"creationTimestamp"`
+}
+
+type HPAUpdateItem struct {
+	Namespace               string `json:"namespace"`
+	Name                    string `json:"name"`
+	MinReplicas             *int   `json:"minReplicas,omitempty"`
+	MaxReplicas             *int   `json:"maxReplicas,omitempty"`
+	CPUTargetUtilization    *int   `json:"cpuTargetUtilization,omitempty"`
+	MemoryTargetUtilization *int   `json:"memoryTargetUtilization,omitempty"`
+}
+
+type BatchWorkloadImageItem struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Container string `json:"container,omitempty"`
+	Image     string `json:"image"`
+}
+
+type BatchItemResult struct {
+	Kind      string `json:"kind,omitempty"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Success   bool   `json:"success"`
+	Message   string `json:"message,omitempty"`
+	Detail    any    `json:"detail,omitempty"`
+}
+
+type BatchOperationResult struct {
+	Total     int               `json:"total"`
+	Succeeded int               `json:"succeeded"`
+	Failed    int               `json:"failed"`
+	Results   []BatchItemResult `json:"results"`
 }
 
 type NetworkPolicySummary struct {

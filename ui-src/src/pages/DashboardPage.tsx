@@ -1,18 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Card, Col, Empty, Flex, Row, Segmented, Space, Spin, Tag, Typography } from 'antd';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button, Card, Col, Empty, Flex, Row, Segmented, Skeleton, Space, Spin, Tag, Typography } from 'antd';
 import {
   AppstoreOutlined,
   ClusterOutlined,
   ContainerOutlined,
   DesktopOutlined,
+  RightOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
-import { NodeUtilizationBars, PodStatusDonut } from '../components/ClusterCharts';
+import { ClusterResourceSummary, NodeUtilizationBars, PodStatusDonut } from '../components/ClusterCharts';
+import type { NodeLoadMetric } from '../components/ClusterCharts';
 import { KpiCard } from '../components/KpiCard';
 import { StatusTag } from '../components/StatusTag';
+import { TermText } from '../components/TermTag';
 import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import type { ClusterOverview } from '../types/k8s';
@@ -22,7 +25,8 @@ import {
   readDashboardMemCache,
   writeDashboardMemCache,
 } from '../utils/dashboardCache';
-import { formatAge } from '../utils/format';
+import { formatAge, formatBytes } from '../utils/format';
+import { describeEventReason, describeNodeRole, formatTermLabel } from '../utils/k8sTerms';
 
 export const DashboardPage: React.FC = () => {
   const {
@@ -40,9 +44,11 @@ export const DashboardPage: React.FC = () => {
 
   const [overview, setOverview] = useState<ClusterOverview | null>(() => readDashboardMemCache(connectionId, namespace)?.overview ?? null);
   const [cachedAt, setCachedAt] = useState<number | null>(() => readDashboardMemCache(connectionId, namespace)?.updatedAt ?? null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => Boolean(connectionId && !readDashboardMemCache(connectionId, namespace)));
   const [error, setError] = useState('');
   const [nodeFilter, setNodeFilter] = useState<'all' | 'ready' | 'abnormal'>('all');
+  const [loadMetric, setLoadMetric] = useState<NodeLoadMetric>('cpu');
+  const seqRef = useRef(0);
 
   useEffect(() => {
     if (!connectionId) return;
@@ -52,6 +58,8 @@ export const DashboardPage: React.FC = () => {
       setCachedAt(mem.updatedAt);
       return;
     }
+    setOverview(null);
+    setCachedAt(null);
     void recall(`${DASHBOARD_CACHE_KEY}:${namespace || '_all'}`).then((raw) => {
       if (isValidCacheEntry(raw)) {
         writeDashboardMemCache(connectionId, namespace, raw);
@@ -63,19 +71,22 @@ export const DashboardPage: React.FC = () => {
 
   const fetchOverview = useCallback(async () => {
     if (!connectionId) return;
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await invokeRPC<ClusterOverview>('k8s/dashboard/overview', { connectionId, namespace });
+      if (seq !== seqRef.current) return;
       const now = Date.now();
       setOverview(data);
       setCachedAt(now);
       writeDashboardMemCache(connectionId, namespace, { overview: data, updatedAt: now });
       void remember(`${DASHBOARD_CACHE_KEY}:${namespace || '_all'}`, { overview: data, updatedAt: now });
     } catch (err) {
+      if (seq !== seqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
   }, [connectionId, namespace, remember]);
 
@@ -106,11 +117,17 @@ export const DashboardPage: React.FC = () => {
               {status?.serverUrl || (isEn ? 'Connected to Kubernetes API Server' : '已连接 Kubernetes API Server')}
             </Typography.Text>
           </div>
-          {cachedAt && (
+          {loading && overview && (
             <Typography.Text type="secondary" className="tabular-nums" style={{ fontSize: 11 }}>
-              {loading
-                ? (isEn ? 'Refreshing...' : '刷新中...')
-                : (isEn ? `Cached ${dayjs(cachedAt).format('HH:mm:ss')}` : `缓存于 ${dayjs(cachedAt).format('HH:mm:ss')}`)}
+              <Space size={6}>
+                <Spin size="small" />
+                <span>{isEn ? 'Refreshing...' : '刷新中...'}</span>
+              </Space>
+            </Typography.Text>
+          )}
+          {!loading && cachedAt && (
+            <Typography.Text type="secondary" className="tabular-nums" style={{ fontSize: 11 }}>
+              {isEn ? `Cached ${dayjs(cachedAt).format('HH:mm:ss')}` : `缓存于 ${dayjs(cachedAt).format('HH:mm:ss')}`}
             </Typography.Text>
           )}
         </Flex>
@@ -127,7 +144,24 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {!overview && loading ? (
-        <div style={{ textAlign: 'center', padding: 64 }}><Spin /></div>
+        <Flex vertical gap={SPACE.sm}>
+          <Row gutter={[SPACE.sm, SPACE.sm]}>
+            {[0, 1, 2, 3].map((i) => (
+              <Col xs={24} sm={12} lg={6} key={i}>
+                <Card><Skeleton active paragraph={{ rows: 2 }} /></Card>
+              </Col>
+            ))}
+          </Row>
+          <Row gutter={[SPACE.sm, SPACE.sm]}>
+            <Col xs={24} lg={12}>
+              <Card><Skeleton active paragraph={{ rows: 4 }} /></Card>
+            </Col>
+            <Col xs={24} lg={12}>
+              <Card><Skeleton active paragraph={{ rows: 4 }} /></Card>
+            </Col>
+          </Row>
+          <Card><Skeleton active paragraph={{ rows: 4 }} /></Card>
+        </Flex>
       ) : overview ? (
         <>
           <Row gutter={[SPACE.sm, SPACE.sm]}>
@@ -136,7 +170,11 @@ export const DashboardPage: React.FC = () => {
                 label={isEn ? 'Ready Nodes' : '就绪节点'}
                 value={overview.nodeCounts.ready}
                 suffix={`/ ${overview.nodeCounts.total}`}
-                hint={overview.nodeCounts.unschedulable > 0 ? `${overview.nodeCounts.unschedulable} cordoned` : (isEn ? `${overview.namespaceCount} namespaces` : `${overview.namespaceCount} 个命名空间`)}
+                hint={
+                  overview.nodeCounts.unschedulable > 0
+                    ? (isEn ? `${overview.nodeCounts.unschedulable} cordoned` : `${overview.nodeCounts.unschedulable} 个已隔离（禁调度）`)
+                    : (isEn ? `${overview.namespaceCount} namespaces` : `${overview.namespaceCount} 个命名空间`)
+                }
                 icon={<ClusterOutlined />}
                 accent="#0891b2"
                 onClick={() => navigate('/cluster')}
@@ -144,10 +182,14 @@ export const DashboardPage: React.FC = () => {
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <KpiCard
-                label={isEn ? 'Healthy Deployments' : '健康 Deployments'}
+                label={isEn ? 'Healthy Deployments' : '健康部署 (Deployments)'}
                 value={overview.workloadCounts.deploymentsReady}
                 suffix={`/ ${overview.workloadCounts.deployments}`}
-                hint={`STS ${overview.workloadCounts.statefulSets} · DS ${overview.workloadCounts.daemonSets}`}
+                hint={
+                  isEn
+                    ? `STS ${overview.workloadCounts.statefulSets} · DS ${overview.workloadCounts.daemonSets}`
+                    : `有状态集 ${overview.workloadCounts.statefulSets} · 守护集 ${overview.workloadCounts.daemonSets}`
+                }
                 icon={<AppstoreOutlined />}
                 accent="#10b981"
                 onClick={() => navigate('/workloads')}
@@ -177,22 +219,84 @@ export const DashboardPage: React.FC = () => {
           </Row>
 
           <Row gutter={[SPACE.sm, SPACE.sm]}>
-            <Col xs={24} lg={10}>
-              <Card title={isEn ? 'Pod Status Distribution' : 'Pod 状态分布'} style={{ height: '100%' }}>
+            <Col xs={24} lg={12}>
+              <Card
+                className="k8s-overview-card"
+                title={isEn ? 'Pod Status Distribution' : 'Pod 状态分布'}
+                extra={
+                  <Space size={8}>
+                    {overview.podCounts.total > 0 && (
+                      <Tag
+                        color={overview.podCounts.abnormal > 0 ? 'warning' : 'success'}
+                        className="tabular-nums"
+                        style={{ margin: 0 }}
+                      >
+                        {overview.podCounts.abnormal > 0
+                          ? (isEn ? `${overview.podCounts.abnormal} abnormal` : `${overview.podCounts.abnormal} 异常`)
+                          : (isEn
+                              ? `${Math.round((overview.podCounts.running / overview.podCounts.total) * 100)}% Running`
+                              : `运行率 ${Math.round((overview.podCounts.running / overview.podCounts.total) * 100)}%`)}
+                      </Tag>
+                    )}
+                    <Button
+                      type="text"
+                      size="small"
+                      onClick={() => navigate('/pods')}
+                      style={{ paddingInline: 6, fontSize: 12, color: 'var(--k8s-text-secondary)' }}
+                    >
+                      {isEn ? 'Pods' : '全部'}
+                      <RightOutlined style={{ fontSize: 10 }} />
+                    </Button>
+                  </Space>
+                }
+              >
                 <PodStatusDonut overview={overview} isEn={isEn} />
               </Card>
             </Col>
-            <Col xs={24} lg={14}>
-              <Card title={isEn ? 'Node Resource Allocation' : '节点资源负载'} style={{ height: '100%' }}>
-                <NodeUtilizationBars
-                  nodes={overview.nodes}
-                  metricsAvailable={overview.metricsAvailable}
-                  isEn={isEn}
-                  onSelect={openNodeDetail}
-                />
+            <Col xs={24} lg={12}>
+              <Card
+                className="k8s-overview-card"
+                title={isEn ? 'Cluster Resource Summary' : '集群资源水位'}
+                extra={
+                  <Typography.Text type="secondary" className="tabular-nums" style={{ fontSize: 12 }}>
+                    {isEn ? `${overview.nodes.length} nodes` : `${overview.nodes.length} 个节点`}
+                  </Typography.Text>
+                }
+              >
+                <ClusterResourceSummary overview={overview} isEn={isEn} onSelectNode={openNodeDetail} />
               </Card>
             </Col>
           </Row>
+
+          <Card
+            title={isEn ? 'Node Resource Load' : '节点资源负载'}
+            extra={
+              overview.metricsAvailable ? (
+                <Segmented
+                  size="small"
+                  value={loadMetric}
+                  onChange={(v) => setLoadMetric(v as NodeLoadMetric)}
+                  options={[
+                    { value: 'cpu', label: 'CPU' },
+                    { value: 'memory', label: isEn ? 'Memory' : '内存' },
+                    { value: 'pods', label: 'Pods' },
+                  ]}
+                />
+              ) : (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {isEn ? 'Sorted by Pod density' : '按 Pod 密度降序'}
+                </Typography.Text>
+              )
+            }
+          >
+            <NodeUtilizationBars
+              nodes={overview.nodes}
+              metricsAvailable={overview.metricsAvailable}
+              metric={loadMetric}
+              isEn={isEn}
+              onSelect={openNodeDetail}
+            />
+          </Card>
 
           <Card
             title={isEn ? 'Cluster Nodes' : '集群节点网格'}
@@ -226,11 +330,11 @@ export const DashboardPage: React.FC = () => {
                       <div className="k8s-node-tile-title mono-text">{n.name}</div>
                       <div className="k8s-node-tile-metrics tabular-nums">
                         <span>{`CPU ${n.cpuCapacity || '-'}`}</span>
-                        <span>{`MEM ${n.memCapacity || '-'}`}</span>
+                        <span>{`MEM ${n.memAllocBytes > 0 ? formatBytes(n.memAllocBytes) : (n.memCapacity || '-')}`}</span>
                         <span>{`Pods ${n.podCount}/${n.podAllocatable || '-'}`}</span>
                       </div>
                       <div className="k8s-node-tile-labels">
-                        {`${(n.roles || ['worker']).join(', ')} · ${n.kubeletVersion || '-'}${n.unschedulable ? ' · Cordoned' : ''}`}
+                        {`${(n.roles || ['worker']).map((role) => formatTermLabel(describeNodeRole(role), isEn)).join(', ')} · ${n.kubeletVersion || '-'}${n.unschedulable ? (isEn ? ' · Cordoned' : ' · 已隔离') : ''}`}
                       </div>
                     </button>
                   );
@@ -249,7 +353,9 @@ export const DashboardPage: React.FC = () => {
                     <Flex vertical gap={2} style={{ minWidth: 0 }}>
                       <Space size={6} wrap>
                         <StatusTag status={ev.type} />
-                        <Typography.Text strong style={{ fontSize: 12.5 }}>{ev.reason}</Typography.Text>
+                        <Typography.Text strong style={{ fontSize: 12.5 }}>
+                          <TermText term={describeEventReason(ev.reason)} isEn={isEn} showRawInZh />
+                        </Typography.Text>
                         <Typography.Text type="secondary" className="mono-text" style={{ fontSize: 12 }}>
                           {`${ev.objectKind}/${ev.objectName}`}
                         </Typography.Text>

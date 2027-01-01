@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Drawer, Flex, Select, Space, Tag, Typography } from 'antd';
-import { ClearOutlined, DisconnectOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Flex, Select, Space, Spin, Tag, Tooltip, Typography, message } from 'antd';
+import { ClearOutlined, DisconnectOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { getBridge, invokeRPC } from '../bridge/dbx';
+import { getBridge, invokeRPC, openExternalUrl } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { ExecPollResult, ExecSessionInfo, PodSummary } from '../types/k8s';
 
@@ -97,6 +97,16 @@ export const PodExecDrawer: React.FC = () => {
         cursorBlink: true,
         fontSize: 13,
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        // Override default xterm link handler so OSC-8 / URL links never call native confirm() or window.open().
+        linkHandler: {
+          activate: (_event, text) => {
+            void openExternalUrl(text).then((res) => {
+              if (res === 'copied') {
+                message.info(isEn ? `Copied link: ${text}` : `已复制链接：${text}`);
+              }
+            });
+          },
+        },
         theme: {
           background: '#141315',
           foreground: '#e4e4e7',
@@ -218,49 +228,40 @@ export const PodExecDrawer: React.FC = () => {
 
   return (
     <Drawer
-      width={920}
+      width="min(1160px, 92vw)"
       open={Boolean(podExecTarget)}
       onClose={closePodExec}
       destroyOnClose
+      styles={{
+        header: { gap: 12 },
+        body: { display: 'flex', flexDirection: 'column', padding: '14px 16px' },
+      }}
       title={
         podExecTarget ? (
-          <Space size={8}>
-            <span>{isEn ? 'Pod Terminal' : 'Pod 交互终端'}</span>
-            <Tag color="cyan" className="mono-text">{`${podExecTarget.namespace}/${podExecTarget.name}`}</Tag>
-            <Tag color={sessionId ? 'success' : 'default'}>
-              {sessionId ? (isEn ? 'Connected' : '已连接') : (isEn ? 'Disconnected' : '未连接')}
-            </Tag>
-          </Space>
+          <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+            <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {isEn ? 'Pod Terminal' : 'Pod 交互终端'}
+            </span>
+            {connecting && !sessionId ? (
+              <Tag icon={<SyncOutlined spin />} color="processing" style={{ margin: 0, flexShrink: 0, whiteSpace: 'nowrap' }}>
+                {isEn ? 'Connecting' : '连接中'}
+              </Tag>
+            ) : (
+              <Tag
+                color={sessionId ? 'success' : 'default'}
+                style={{ margin: 0, flexShrink: 0, whiteSpace: 'nowrap' }}
+              >
+                {sessionId ? (isEn ? 'Connected' : '已连接') : (isEn ? 'Disconnected' : '未连接')}
+              </Tag>
+            )}
+          </Flex>
         ) : null
       }
       extra={
-        <Space size={6}>
-          <Select
-            size="small"
-            style={{ width: 140 }}
-            value={container || undefined}
-            placeholder={isEn ? 'Container' : '容器'}
-            onChange={(c) => {
-              setContainer(c);
-              void startSession(c, shell);
-            }}
-            options={containers.map((c) => ({ value: c, label: c }))}
-          />
-          <Select
-            size="small"
-            style={{ width: 110 }}
-            value={shell}
-            onChange={(sh) => {
-              setShell(sh);
-              void startSession(container, sh);
-            }}
-            options={[
-              { value: '/bin/sh', label: '/bin/sh' },
-              { value: '/bin/bash', label: '/bin/bash' },
-              { value: 'ash', label: 'ash' },
-            ]}
-          />
-          <Button size="small" icon={<ClearOutlined />} onClick={() => termRef.current?.clear()} />
+        <Space size={6} style={{ flexShrink: 0 }}>
+          <Tooltip title={isEn ? 'Clear terminal' : '清屏'}>
+            <Button size="small" icon={<ClearOutlined />} onClick={() => termRef.current?.clear()} />
+          </Tooltip>
           <Button size="small" icon={<ReloadOutlined spin={connecting} />} onClick={() => void startSession()}>
             {isEn ? 'Reconnect' : '重连'}
           </Button>
@@ -272,21 +273,81 @@ export const PodExecDrawer: React.FC = () => {
         </Space>
       }
     >
-      <Flex vertical gap={10} style={{ height: '100%' }}>
+      <Flex vertical gap={10} style={{ flex: 1, minHeight: 0, height: '100%' }}>
+        <Flex wrap align="center" justify="space-between" gap={8}>
+          <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+            {podExecTarget && (
+              <Tooltip title={`${podExecTarget.namespace}/${podExecTarget.name}`}>
+                <Tag
+                  color="cyan"
+                  className="mono-text"
+                  style={{
+                    margin: 0,
+                    maxWidth: '100%',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-block',
+                    verticalAlign: 'middle',
+                  }}
+                >
+                  {`${podExecTarget.namespace}/${podExecTarget.name}`}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
+          <Space size={8} wrap>
+            <Select
+              size="small"
+              style={{ width: 180 }}
+              popupMatchSelectWidth={false}
+              value={container || undefined}
+              placeholder={isEn ? 'Container' : '容器'}
+              onChange={(c) => {
+                setContainer(c);
+                void startSession(c, shell);
+              }}
+              options={containers.map((c) => ({ value: c, label: c }))}
+            />
+            <Select
+              size="small"
+              style={{ width: 110 }}
+              value={shell}
+              onChange={(sh) => {
+                setShell(sh);
+                void startSession(container, sh);
+              }}
+              options={[
+                { value: '/bin/sh', label: '/bin/sh' },
+                { value: '/bin/bash', label: '/bin/bash' },
+                { value: 'ash', label: 'ash' },
+              ]}
+            />
+          </Space>
+        </Flex>
         {error && <Alert type="error" showIcon message={error} />}
         {closedMsg && !error && <Alert type="info" showIcon message={closedMsg} />}
         <div
-          ref={termElRef}
           style={{
+            position: 'relative',
             flex: 1,
-            minHeight: 420,
+            minHeight: 360,
             background: '#141315',
             borderRadius: 10,
             padding: 8,
             border: '1px solid var(--k8s-terminal-border)',
             overflow: 'hidden',
+            display: 'flex',
           }}
-        />
+        >
+          <div ref={termElRef} style={{ flex: 1, width: '100%', height: '100%', minHeight: 0 }} />
+          {connecting && !sessionId && (
+            <div className="k8s-exec-loading-overlay">
+              <Spin size="default" />
+              <span>{isEn ? 'Connecting to container...' : '正在连接容器终端...'}</span>
+            </div>
+          )}
+        </div>
         <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
           {isEn
             ? 'Uses Kubernetes WebSocket exec (v4.channel.k8s.io). Interactive sessions close automatically when closing this drawer or disconnecting.'

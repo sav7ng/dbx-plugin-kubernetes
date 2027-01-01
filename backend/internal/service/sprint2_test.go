@@ -201,13 +201,21 @@ func TestPortForwardLoopbackAndFallback(t *testing.T) {
 	buf := make([]byte, 32)
 	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	n, _ := c.Read(buf)
-	_ = c.Close()
 	if string(buf[:n]) != "echo:ping" {
+		_ = c.Close()
 		t.Fatalf("expected echo:ping through tunnel, got %q", string(buf[:n]))
 	}
+	// StopPortForward MUST immediately close already-established tunnels.
 	if stopErr := svc.StopPortForward(info.ID); stopErr != nil {
+		_ = c.Close()
 		t.Fatalf("StopPortForward failed: %v", stopErr)
 	}
+	_ = c.SetReadDeadline(time.Now().Add(1 * time.Second))
+	if rn, rErr := c.Read(buf); rErr == nil || rn > 0 {
+		_ = c.Close()
+		t.Fatalf("expected established port-forward tunnel to close after StopPortForward, got n=%d err=%v", rn, rErr)
+	}
+	_ = c.Close()
 
 	// Verify K8s < 1.30 non-101 fallback guidance.
 	oldSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
