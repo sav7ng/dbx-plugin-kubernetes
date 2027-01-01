@@ -231,6 +231,75 @@ func TestPortForwardLoopbackAndFallback(t *testing.T) {
 	}
 }
 
+func TestPortForwardStopAllOnServiceClose(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rdr, ok := testAcceptWS(w, r)
+		if !ok {
+			return
+		}
+		defer conn.Close()
+		_ = writeWSBin(conn, []byte{0, 0x50, 0x00})
+		_ = writeWSBin(conn, []byte{1, 0x50, 0x00})
+		for {
+			msg, err := readWSBin(rdr)
+			if err != nil {
+				return
+			}
+			if len(msg) > 1 && msg[0] == 0 {
+				_ = writeWSBin(conn, append([]byte{0}, []byte("echo:"+string(msg[1:]))...))
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client, err := k8s.NewClient(k8s.EndpointConfig{ServerURL: srv.URL, Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(client)
+
+	info, pfErr := svc.StartPortForward(context.Background(), PortForwardInput{
+		Namespace:  "default",
+		Pod:        "web-0",
+		RemotePort: 80,
+		LocalPort:  0,
+	})
+	if pfErr != nil {
+		t.Fatalf("StartPortForward failed: %v", pfErr)
+	}
+
+	c, dErr := net.DialTimeout("tcp", info.LocalAddress, 2*time.Second)
+	if dErr != nil {
+		svc.Close()
+		t.Fatalf("dial loopback forward failed: %v", dErr)
+	}
+	defer c.Close()
+
+	_, _ = c.Write([]byte("ping"))
+	buf := make([]byte, 32)
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, _ := c.Read(buf)
+	if string(buf[:n]) != "echo:ping" {
+		svc.Close()
+		t.Fatalf("expected echo:ping through tunnel, got %q", string(buf[:n]))
+	}
+
+	// Simulate connection/disconnect path via Service.Close().
+	svc.Close()
+
+	_ = c.SetReadDeadline(time.Now().Add(1 * time.Second))
+	if rn, rErr := c.Read(buf); rErr == nil || rn > 0 {
+		t.Fatalf("expected established port-forward tunnel to close after Service.Close, got n=%d err=%v", rn, rErr)
+	}
+	if active := svc.ListPortForwards(); len(active) != 0 {
+		t.Fatalf("expected 0 active port-forwards after Service.Close, got %d", len(active))
+	}
+	if dialAfter, errAfter := net.DialTimeout("tcp", info.LocalAddress, 500*time.Millisecond); errAfter == nil {
+		_ = dialAfter.Close()
+		t.Fatalf("expected loopback listener %s to be closed after Service.Close", info.LocalAddress)
+	}
+}
+
 func encodeHelmSecretData(t *testing.T, rel helmStorageRelease) string {
 	t.Helper()
 	raw, _ := json.Marshal(rel)

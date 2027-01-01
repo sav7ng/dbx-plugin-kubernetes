@@ -7,7 +7,7 @@
   "source": "https://github.com/sav7ng/dbx-plugin-kubernetes",
   "homepage": "https://github.com/sav7ng/dbx-plugin-kubernetes",
   "license": "Apache-2.0",
-  "releaseNotes": "v0.1.8: UI text/tag overflow containment across Descriptions, Tables, CopyableId, Connection/MCP base info card, Cluster/Namespace Switcher modal, and detail drawers (truncating long contextName, API Server, labels, images, probes, and mounts with full-text tooltips), plus localized switcher status/auth/namespace badges. Includes all v0.1.7 security & reliability fixes (immediate TCP/WebSocket port-forward tunnel teardown, xterm.js linkHandler via openExternalUrl, Helm release selector validation, MCP pool eviction, static CGO_ENABLED=0 builds) and balanced Cluster Overview with readable K8s terminology.",
+  "releaseNotes": "v0.1.9: Lockfile-pinned pnpm release & CI builds (replacing npm install --no-package-lock with pnpm install --frozen-lockfile alongside CGO_ENABLED=0 static Go binaries) and defensive WebSocket/port-forward teardown hardening (bounded close write deadline, symmetric TCP close on upstream WS exit, and disconnect tunnel teardown test). Includes all v0.1.7/v0.1.8 security fixes and UI overflow containment.",
   "localizations": {
     "zh-CN": {
       "name": "Kubernetes",

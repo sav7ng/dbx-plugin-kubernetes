@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pnpm --dir ui-src install --no-frozen-lockfile
+      - run: pnpm --dir ui-src install --frozen-lockfile
       - run: pnpm --dir ui-src run typecheck
       - run: pnpm --dir ui-src run test
       - run: pnpm --dir ui-src run build

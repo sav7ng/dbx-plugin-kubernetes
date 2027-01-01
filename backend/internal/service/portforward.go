@@ -253,6 +253,7 @@ func (s *Service) handlePortForwardConn(entry *portForwardEntry, tcpConn net.Con
 	// WS -> TCP
 	go func() {
 		defer close(done)
+		defer tcpConn.Close()
 		for {
 			_, payload, err := ws.ReadMessage()
 			if err != nil || len(payload) == 0 {

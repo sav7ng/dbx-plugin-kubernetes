@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -281,6 +282,7 @@ func (w *WSConn) Close() error {
 	}
 	w.closed = true
 	w.closeMu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
 	_ = w.writeFrame(WSOpClose, nil)
 	return w.conn.Close()
 }

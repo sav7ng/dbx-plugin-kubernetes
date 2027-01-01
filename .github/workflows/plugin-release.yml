@@ -9,7 +9,7 @@ on:
         description: Existing GitHub Release tag to build and upload assets to
         required: true
         type: string
-        default: v0.1.0
+        default: v0.1.9
 
 permissions:
   contents: write
@@ -19,7 +19,7 @@ jobs:
     uses: t8y2/dbx/.github/workflows/plugin-release-reusable.yml@plugin-cli-v0.1.11
     with:
       release-tag: ${{ inputs.release-tag || github.event.release.tag_name }}
-      package-command: (cd ui-src && npm install --no-package-lock && npm run build) && CGO_ENABLED=0 dbx-plugin package .
+      package-command: (cd ui-src && (command -v pnpm >/dev/null 2>&1 || npm install --global pnpm@10.33.2) && pnpm install --frozen-lockfile && pnpm run build) && CGO_ENABLED=0 dbx-plugin package .
       package-path: dist/*.dbxp
       metadata-path: dist/*.artifact.json
       plugin-cli-version: 0.1.11
