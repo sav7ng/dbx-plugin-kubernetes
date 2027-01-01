@@ -1,18 +1,44 @@
-# Build & package outputs
+# DBX dev host & build outputs
+.dbx-dev/
 dist/
+bin/
 ui/
 *.dbxp
 *.artifact.json
+release-candidates.json
+.dbx-repository-signing-key.env
 
-# Node dependencies
+# Node / Frontend
 ui-src/node_modules/
+ui-src/.vite/
 node_modules/
+npm-debug.log*
+pnpm-debug.log*
 
-# Go binaries
+# Go
 backend/dbx-kubernetes
 backend/dbx-kubernetes.exe
+coverage.*
+*.out
 
-# Local dev & OS
-.dbx-dev/
+# OS & Editor
 .DS_Store
+.idea/
+.vscode/
+*.swp
 *.log
+
+# Local AI / OpenSpec / Vibecoding personal files
+.agents/
+openspec/
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.gemini/
+.codex/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
