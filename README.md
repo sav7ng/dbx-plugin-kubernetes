@@ -30,6 +30,23 @@
 - **External MCP Prefix**：`dbx_kubernetes__*`
 - **Publisher**：`sav7ng`
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/images/preview-light.png" alt="集群概览 · 浅色主题" width="100%" />
+      <br /><sub><b>集群概览 · 浅色主题</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/images/preview-dark.png" alt="集群概览 · 深色主题" width="100%" />
+      <br /><sub><b>集群概览 · 深色主题</b></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>点击任意预览图可查看高清原图。</sub></p>
+
 ## 快速开始
 
 ### 1. 安装插件
